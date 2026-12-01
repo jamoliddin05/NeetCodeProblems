@@ -1,0 +1,691 @@
+<title>Installment Payments (Nasiya)</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@600;700&family=Source+Sans+3:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+  /* Layout: a design doc read top to bottom in interview order; one architecture figure with a step-through of the main request path is the centrepiece. */
+  :root {
+    --bg: #F3F5F7;
+    --panel: #FFFFFF;
+    --ink: #15202B;
+    --muted: #5B6875;
+    --rule: #D8DEE4;
+    --node: #FFFFFF;
+    --store: #E8F0F6;
+    --accent: #0F6E8C;
+    --accent-soft: #DDEFF5;
+    --warn: #A35409;
+    --warn-soft: #FBEBD9;
+    --bad: #B4232C;
+    --good: #1F7A4D;
+    --display: "Schibsted Grotesk", "Avenir Next", system-ui, sans-serif;
+    --body: "Source Sans 3", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0F1418; --panel: #161D23; --ink: #E2E8EE; --muted: #93A1AE; --rule: #27313A;
+      --node: #1B242C; --store: #1A2A36; --accent: #4FB3D4; --accent-soft: #163543;
+      --warn: #F0A44B; --warn-soft: #3A2A16; --bad: #F07178; --good: #5FCB9F;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0F1418; --panel: #161D23; --ink: #E2E8EE; --muted: #93A1AE; --rule: #27313A;
+    --node: #1B242C; --store: #1A2A36; --accent: #4FB3D4; --accent-soft: #163543;
+    --warn: #F0A44B; --warn-soft: #3A2A16; --bad: #F07178; --good: #5FCB9F;
+    color-scheme: dark;
+  }
+
+  body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 17px; line-height: 1.6; }
+  .wrap {
+    max-width: 980px; margin: 0 auto;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 36px 80px;
+    display: grid; gap: 40px;
+  }
+  header { display: grid; gap: 12px; }
+  .eyebrow { margin: 0; font: 600 12px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  h1 { margin: 0; font: 700 clamp(30px, 5vw, 46px)/1.08 var(--display); text-wrap: balance; }
+  h2 { margin: 0; font: 700 24px/1.2 var(--display); text-wrap: balance; display: flex; gap: 12px; align-items: baseline; }
+  h2 .no { font: 600 13px var(--mono); color: var(--accent); }
+  h3 { margin: 0; font: 600 18px/1.3 var(--display); }
+  p { margin: 0; }
+  code, .num { font-family: var(--mono); font-size: .88em; font-variant-numeric: tabular-nums slashed-zero; }
+  a { color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .ask { margin: 0; padding: 14px 18px; background: var(--panel); border: 1px solid var(--rule); border-left: 4px solid var(--accent); border-radius: 0 8px 8px 0; font-size: 19px; max-width: 70ch; }
+  .ask b { font-weight: 600; }
+  .fits { color: var(--muted); max-width: 70ch; }
+
+  /* interview clock: the order and the minutes are real information */
+  .clock { display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); gap: 4px; }
+  .clock a { display: grid; gap: 2px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; text-decoration: none; color: var(--ink); min-width: 0; }
+  .clock .min { font: 600 12px var(--mono); color: var(--accent); }
+  .clock .lbl { font-size: 14px; line-height: 1.25; }
+  @media (max-width: 640px) { .clock { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+  section { display: grid; gap: 16px; scroll-margin-top: 16px; }
+  section > p, section > ul, section > ol, .prose { max-width: 72ch; }
+  ul, ol { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
+
+  .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  @media (max-width: 720px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+  .card { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 16px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+  .card h3 { font-size: 16px; }
+  .label { font: 600 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+
+  .tbl { overflow-x: auto; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; min-width: 560px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  th { font: 600 12px var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); background: var(--bg); }
+  td.n { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  pre { margin: 0; padding: 14px 16px; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; overflow-x: auto; font: 14px/1.55 var(--mono); }
+  pre .c { color: var(--muted); }
+
+  .note { padding: 12px 14px; border-radius: 8px; background: var(--accent-soft); max-width: 72ch; }
+  .trap { padding: 12px 14px; border-radius: 8px; background: var(--warn-soft); max-width: 72ch; }
+  .trap b { color: var(--warn); }
+
+  /* architecture figure + stepper */
+  figure { margin: 0; display: grid; gap: 10px; }
+  .diagram { overflow-x: auto; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 12px; }
+  .diagram svg { display: block; width: 100%; min-width: 760px; height: auto; color: var(--ink); }
+  figcaption { font-size: 15px; color: var(--muted); max-width: 72ch; }
+  svg text { font-family: var(--body); font-size: 13px; fill: currentColor; }
+  svg .node rect { fill: var(--node); stroke: currentColor; stroke-width: 1.2; }
+  svg .node.store rect { fill: var(--store); }
+  svg .node.ext rect { stroke-dasharray: 5 4; }
+  svg .node .sub { font-size: 11px; fill: var(--muted); }
+  svg .edge path { fill: none; stroke: currentColor; stroke-width: 1.3; marker-end: url(#arr); }
+  svg .edge text { font-size: 11.5px; fill: var(--muted); }
+  svg .edge.async path { stroke-dasharray: 6 4; }
+  svg .zone { fill: none; stroke: var(--rule); stroke-width: 1; stroke-dasharray: 3 3; }
+  svg .zone-label { font: 600 11px var(--mono); fill: var(--muted); letter-spacing: .05em; }
+  svg #arr path { fill: currentColor; }
+  svg #arr-on path { fill: var(--accent); }
+  .stepping svg .node, .stepping svg .edge { opacity: .25; transition: opacity .2s; }
+  .stepping svg .on { opacity: 1; }
+  svg .node.on rect { stroke: var(--accent); stroke-width: 2.4; }
+  svg .edge.on path { stroke: var(--accent); stroke-width: 2.2; marker-end: url(#arr-on); }
+  svg .edge.on text { fill: var(--accent); font-weight: 600; }
+  @media (prefers-reduced-motion: reduce) { .stepping svg .node, .stepping svg .edge { transition: none; } }
+
+  .stepper { display: grid; gap: 10px; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 14px 16px; }
+  .stepper .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .stepper .count { font: 13px var(--mono); color: var(--muted); }
+  .stepper h3 { font-size: 17px; }
+  .stepper ul { max-width: 72ch; }
+  button {
+    font: 600 14px var(--body); color: var(--ink); background: var(--panel);
+    border: 1px solid var(--rule); border-radius: 6px; padding: 7px 14px; cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--panel); }
+
+  details { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 16px; }
+  details > summary { cursor: pointer; font-weight: 600; }
+  details[open] > summary { margin-bottom: 8px; }
+  details > div { display: grid; gap: 8px; max-width: 72ch; }
+  .qa { display: grid; gap: 8px; }
+
+  .check { list-style: none; padding: 0; }
+  .check li { padding-left: 26px; position: relative; }
+  .check li::before { content: ""; position: absolute; left: 2px; top: .45em; width: 12px; height: 7px; border-left: 2px solid var(--good); border-bottom: 2px solid var(--good); transform: rotate(-45deg); }
+
+  footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--rule); padding-top: 16px; }
+</style>
+
+<div class="wrap">
+  <header>
+    <p class="eyebrow">System design · 05 of 10</p>
+    <h1>Design installment payments (nasiya)</h1>
+    <p class="ask"><b>The interviewer says:</b> "Design buy-now-pay-later installments: a customer buys a 6,000,000 so'm phone and pays over 6 or 12 months. Approve or decline in seconds at checkout, then collect every monthly payment automatically from the customer's card."</p>
+    <p class="fits">Uzum and Alif both offer nasiya in Uzbekistan, where the shopper takes the item now and pays for it in monthly parts.</p>
+  </header>
+
+  <nav class="clock" aria-label="How to spend 45 minutes" style="--n:5">
+    <a href="#req"><span class="min">5 min</span><span class="lbl">Requirements</span></a>
+    <a href="#est"><span class="min">4 min</span><span class="lbl">Estimates</span></a>
+    <a href="#api"><span class="min">8 min</span><span class="lbl">API and data</span></a>
+    <a href="#arch"><span class="min">12 min</span><span class="lbl">Architecture</span></a>
+    <a href="#deep"><span class="min">16 min</span><span class="lbl">Deep dives</span></a>
+  </nav>
+
+  <section id="req">
+    <h2><span class="no">01</span>Requirements</h2>
+    <p>Ask these before drawing anything. Each answer changes the design.</p>
+    <ul>
+      <li><b>Are we the lender, or do we pass applications to partner banks?</b> If we lend, we own the credit limit, the schedule and the collection of every payment. If a bank lends, we only route the application. Assume we lend and pay the merchant the full price.</li>
+      <li><b>Is the price a fixed markup known at signing, or interest on the remaining balance?</b> This decides the schedule formula and what early repayment saves the customer. Both exist in this market, including fixed markups in the Islamic-finance style. Assume a fixed percent per term and call it "markup or interest".</li>
+      <li><b>Can one customer have several plans at once?</b> If yes, the credit limit is one shared balance, and two purchases in the same second must not both spend it.</li>
+      <li><b>Which cards can we charge, and may we charge them without the customer present?</b> Assume Uzcard and Humo cards, linked once with an SMS code and then charged through a card token (a reference the card processor gives us in place of the card number). The answer decides whether a failed charge may move to a second card.</li>
+      <li><b>How long can the checkout screen wait for an answer?</b> Assume about <span class="num">10 s</span> for a first application and under <span class="num">2 s</span> for a purchase inside an existing limit. This sets the time budget for scoring, the check that estimates how likely the customer is to pay back.</li>
+      <li><b>What happens to the plan when the goods come back?</b> Full and partial returns cancel or shrink the remaining instalments and need refunds of what was already paid.</li>
+    </ul>
+    <div class="cols">
+      <div class="card"><h3>Functional</h3><ul>
+        <li>Apply once: identity check by passport and PINFL (the 14-digit personal identification number), consent, scoring, then a credit limit such as <span class="num">12,000,000</span> so'm.</li>
+        <li>At checkout: pick 6 or 12 months, see the exact schedule, sign with an SMS code. The purchase reserves part of the limit.</li>
+        <li>Charge each monthly instalment from a linked card on its due date, with retries.</li>
+        <li>Remind the customer before each due date and after each failed charge.</li>
+        <li>Track overdue instalments and penalties.</li>
+        <li>Early repayment, in full or in part.</li>
+        <li>Returns that cancel the remaining instalments and refund what was paid.</li>
+      </ul></div>
+      <div class="card"><h3>Non-functional</h3><ul>
+        <li>A first decision in under <span class="num">10 s</span> at the 99th percentile (99 of 100 applications are faster).</li>
+        <li>Never charge one instalment twice. Never lose a payment that went through.</li>
+        <li>Money stored as whole numbers of tiyin (<span class="num">1</span> so'm = <span class="num">100</span> tiyin). Every schedule adds up exactly to the plan total.</li>
+        <li>Every movement of money is written to a double-entry ledger.</li>
+        <li>Every decision is stored with its inputs, model version and consent, for disputes and the regulator.</li>
+        <li>Passport and PINFL encrypted, every read logged, data kept on servers in Uzbekistan as the personal data law requires.</li>
+      </ul></div>
+    </div>
+  </section>
+
+  <section id="est">
+    <h2><span class="no">02</span>Estimates</h2>
+    <p>All numbers are assumptions you say out loud. Round them; only the order of magnitude matters.</p>
+    <div class="tbl"><table>
+      <thead><tr><th>Quantity</th><th>Assumption</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><td>Customers with a limit</td><td>37 million people in Uzbekistan; assume 3 million hold a limit</td><td class="n">3,000,000</td></tr>
+        <tr><td>Applications, sale day</td><td>assume 50,000 that day, 20% of them in the busiest hour</td><td class="n">10,000 / 3,600 s ≈ 3 / s</td></tr>
+        <tr><td>Scoring calls running at once</td><td>3 per second × up to 10 s each</td><td class="n">≈ 30</td></tr>
+        <tr><td>Purchases per day</td><td>assume 20,000, average 3,000,000 so'm</td><td class="n">60 billion so'm lent / day</td></tr>
+        <tr><td>Active plans</td><td>20,000 a day × average term 9 months (≈ 270 days)</td><td class="n">≈ 5.4 million</td></tr>
+        <tr><td>Instalments due per day</td><td>one payment a month per plan: 5.4 million ÷ 30</td><td class="n">≈ 180,000</td></tr>
+        <tr><td>Charge attempts per day</td><td>assume 20% fail the first try and need 2 more tries on average</td><td class="n">180,000 + 72,000 ≈ 250,000</td></tr>
+        <tr><td>Charge rate</td><td>250,000 spread over an 8-hour daytime window</td><td class="n">≈ 9 / s</td></tr>
+        <tr><td>Reminders per day</td><td>3 per instalment: 3 days before, 1 day before, due day</td><td class="n">≈ 540,000</td></tr>
+        <tr><td>Instalment rows per year</td><td>20,000 × 365 × 9 rows, 200 bytes each</td><td class="n">≈ 66 million, 13 GB</td></tr>
+        <tr><td>Ledger entries per year</td><td>2 per charge, 3 per purchase, 150 bytes each</td><td class="n">≈ 150 million, 23 GB</td></tr>
+      </tbody>
+    </table></div>
+    <p class="note">The main point: this system is small in requests per second. One PostgreSQL database holds it. The hard parts are correctness: no double charge, no lost tiyin, and a clear answer when scoring is slow.</p>
+  </section>
+
+  <section id="api">
+    <h2><span class="no">03</span>API and data model</h2>
+    <p class="note">Worked example used on this page (markup or interest is an assumption): 6,000,000 so'm over 6 months with 12% is <span class="num">6 × 1,120,000 = 6,720,000</span> so'm. Over 12 months with 24% it is <span class="num">12 × 620,000 = 7,440,000</span> so'm, and each instalment holds <span class="num">500,000</span> of principal and <span class="num">120,000</span> of markup or interest.</p>
+    <p>Idempotency means that sending the same request twice has the same effect as sending it once. Every call that creates something or moves money takes an <code>Idempotency-Key</code>; a retry with the same key gets the first answer back.</p>
+<pre><span class="c"># 1. Apply once. Consent is signed first, in its own call, with an SMS code.</span>
+POST /v1/applications
+Idempotency-Key: 5b1e0c7a
+{"pinfl": "31234567890123", "passport": "AA1234567", "phone": "+998901234567",
+ "consent_id": "cns_81"}
+→ 202 {"application_id": "app_552", "status": "scoring"}
+
+GET /v1/applications/app_552
+→ 200 {"status": "approved", "limit_tiyin": 1200000000}
+<span class="c">#     status is one of: scoring | approved | declined | manual_review</span>
+
+<span class="c"># 2. Checkout: get the exact schedule, then sign it.</span>
+POST /v1/quotes
+{"customer_id": "c_901", "order_id": "ord_3301", "amount_tiyin": 600000000, "months": 12}
+→ 200 {"quote_id": "q_77", "total_tiyin": 744000000, "valid_s": 900,
+       "schedule": [{"n": 1, "due": "2026-12-24", "amount_tiyin": 62000000}, ...]}
+
+POST /v1/plans
+Idempotency-Key: ord_3301
+{"quote_id": "q_77", "sms_code": "482913"}
+→ 201 {"plan_id": "pl_9001", "status": "pending_delivery"}
+
+<span class="c"># 3. The merchant confirms hand-over. Due dates count from this moment.</span>
+POST /v1/plans/pl_9001/activate   {"delivered_at": "2026-11-24T15:10:00+05:00"}
+
+<span class="c"># 4. Customer and merchant actions later in the plan's life.</span>
+POST /v1/plans/pl_9001/payoff-quote                   → 200 {"payoff_tiyin": ..., "valid_until": "..."}
+POST /v1/plans/pl_9001/payments  Idempotency-Key: p_4  {"amount_tiyin": ..., "card_id": "card_2"}
+POST /v1/plans/pl_9001/returns   Idempotency-Key: r_17 {"items": ["sku_55"], "amount_tiyin": 600000000}</pre>
+    <div class="tbl"><table>
+      <thead><tr><th>Table</th><th>Columns</th><th>Key / index</th></tr></thead>
+      <tbody>
+        <tr><td><code>customers</code></td><td><code>id, pinfl_enc, pinfl_hash, passport_enc, phone, kyc_status, created_at</code></td><td>PK <code>id</code>; UNIQUE <code>pinfl_hash</code>, to find a customer without decrypting</td></tr>
+        <tr><td><code>consents</code></td><td><code>id, customer_id, kind, text_version, sms_ref, signed_at</code></td><td>PK <code>id</code>; index <code>(customer_id, kind)</code></td></tr>
+        <tr><td><code>applications</code></td><td><code>id, customer_id, idem_key, status, score, model_version, reasons, decided_at</code></td><td>PK <code>id</code>; UNIQUE <code>idem_key</code>; index <code>(customer_id, created_at)</code></td></tr>
+        <tr><td><code>credit_limits</code></td><td><code>customer_id, limit_tiyin, used_tiyin, held_tiyin, updated_at</code></td><td>PK <code>customer_id</code>; CHECK <code>used + held &lt;= limit</code></td></tr>
+        <tr><td><code>limit_holds</code></td><td><code>id, customer_id, order_id, amount_tiyin, status, expires_at</code></td><td>UNIQUE <code>order_id</code>; index <code>(status, expires_at)</code> for the expiry job</td></tr>
+        <tr><td><code>plans</code></td><td><code>id, customer_id, merchant_id, order_id, principal_tiyin, markup_tiyin, total_tiyin, months, product_rules_version, schedule_version, status</code></td><td>PK <code>id</code>; UNIQUE <code>order_id</code></td></tr>
+        <tr><td><code>instalments</code></td><td><code>plan_id, version, n, due_date, amount_tiyin, paid_tiyin, penalty_tiyin, status, next_try_at</code></td><td>PK <code>(plan_id, version, n)</code>; partial index <code>(next_try_at)</code> where status is <code>due</code> or <code>overdue</code></td></tr>
+        <tr><td><code>cards</code></td><td><code>id, customer_id, token, network, masked_pan, expiry_month, priority, status</code></td><td>PK <code>id</code>; index <code>(customer_id, priority)</code></td></tr>
+        <tr><td><code>debit_attempts</code></td><td><code>id, plan_id, n, attempt_no, card_id, amount_tiyin, ext_id, status, error_code, created_at</code></td><td>UNIQUE <code>(plan_id, n, attempt_no)</code>; partial UNIQUE <code>(plan_id, n)</code> where status is <code>sent</code> or <code>unknown</code></td></tr>
+        <tr><td><code>outbox</code></td><td><code>id, topic, dedup_key, payload, created_at, published_at</code></td><td>UNIQUE <code>dedup_key</code>; index on rows not yet published</td></tr>
+      </tbody>
+    </table></div>
+    <p>The outbox is a table that receives each event in the same transaction as the change it describes. A separate process publishes its rows to the event queue. A crash cannot lose a "charge failed" event, and a rolled-back change never sends one.</p>
+    <div class="cols">
+      <div class="card"><h3>Instalment states</h3><ul>
+        <li><code>scheduled</code> until the due date, then <code>due</code>.</li>
+        <li><code>due</code> becomes <code>paid</code> on a successful charge.</li>
+        <li>Still unpaid when the due date ends: <code>overdue</code>. Days 1 to 3 are a grace period with no penalty (assumption).</li>
+        <li>Any unpaid instalment becomes <code>cancelled</code> on a full return or a full early repayment.</li>
+      </ul></div>
+      <div class="card"><h3>Plan states</h3><ul>
+        <li><code>pending_delivery</code> while the limit is only held.</li>
+        <li><code>active</code> after hand-over.</li>
+        <li><code>overdue</code> while at least one instalment is overdue.</li>
+        <li><code>defaulted</code> from day 30 overdue: limit frozen, handed to collections (assumption).</li>
+        <li><code>paid_off</code> or <code>cancelled</code> at the end.</li>
+      </ul></div>
+    </div>
+    <p>The plan tables say what the customer owes. The ledger says where every tiyin is. A double-entry ledger writes each movement twice, once on the debit side of one account and once on the credit side of another, so the totals always balance. Debit and credit here are ledger sides, not card operations.</p>
+    <div class="tbl"><table>
+      <thead><tr><th>Event</th><th>Debit account</th><th>Credit account</th><th>So'm</th></tr></thead>
+      <tbody>
+        <tr><td>Hand-over of the phone</td><td><code>receivable:pl_9001</code></td><td><code>merchant_payable:m_17</code> 6,000,000 and <code>deferred_markup</code> 1,440,000</td><td class="n">7,440,000</td></tr>
+        <tr><td>Merchant paid out</td><td><code>merchant_payable:m_17</code></td><td><code>bank_cash</code></td><td class="n">6,000,000</td></tr>
+        <tr><td>Instalment 1 charged</td><td><code>card_clearing:humo</code></td><td><code>receivable:pl_9001</code></td><td class="n">620,000</td></tr>
+        <tr><td>Processor settles the day</td><td><code>bank_cash</code></td><td><code>card_clearing:humo</code></td><td class="n">620,000</td></tr>
+        <tr><td>Penalty for 2 days</td><td><code>receivable:pl_9001</code></td><td><code>penalty_income</code>, or a charity account if the product says so</td><td class="n">1,240</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="arch">
+    <h2><span class="no">04</span>Architecture</h2>
+    <p>Press <b>Next</b> to follow one customer from the application to the first monthly charge, then two failures. Arrow keys work too.</p>
+    <figure>
+      <div class="diagram" id="diagram">
+        <!-- Conventions: every node is <g class="node" id="n-…">, stores add class "store", outside systems add "ext".
+             Every arrow is <g class="edge" id="e-…"> with a <path> and a short <text> label; add class "async" for queues/events.
+             The STEPS script below lists which ids light up at each step. Keep both markers. -->
+        <svg viewBox="0 0 900 436" role="img" aria-label="The customer app calls the Nasiya API, which uses the scoring service, an identity check, the plans database and the ledger. A daily job charges cards through card processing, and events from the database drive reminders through a queue and a notifier.">
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker>
+            <marker id="arr-on" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker>
+          </defs>
+          <rect class="zone" x="8" y="8" width="884" height="104" rx="8"/>
+          <text class="zone-label" x="18" y="26">AT CHECKOUT · SECONDS</text>
+          <rect class="zone" x="8" y="300" width="884" height="124" rx="8"/>
+          <text class="zone-label" x="18" y="414">EVERY DAY · IN THE BACKGROUND</text>
+
+          <g class="node ext" id="n-client"><rect x="20" y="40" width="150" height="56" rx="6"/><text x="95" y="64" text-anchor="middle">Customer app</text><text class="sub" x="95" y="81" text-anchor="middle">checkout, +998 login</text></g>
+          <g class="node" id="n-api"><rect x="256" y="40" width="150" height="56" rx="6"/><text x="331" y="64" text-anchor="middle">Nasiya API</text><text class="sub" x="331" y="81" text-anchor="middle">apply, quote, sign</text></g>
+          <g class="node" id="n-score"><rect x="492" y="40" width="150" height="56" rx="6"/><text x="567" y="64" text-anchor="middle">Scoring service</text><text class="sub" x="567" y="81" text-anchor="middle">bureau data + model</text></g>
+          <g class="node ext" id="n-kyc"><rect x="728" y="40" width="150" height="56" rx="6"/><text x="803" y="64" text-anchor="middle">Identity check</text><text class="sub" x="803" y="81" text-anchor="middle">services the law allows</text></g>
+          <g class="node store" id="n-db"><rect x="256" y="182" width="150" height="56" rx="6"/><text x="331" y="206" text-anchor="middle">Plans DB</text><text class="sub" x="331" y="223" text-anchor="middle">limit, plans, schedule</text></g>
+          <g class="node store" id="n-ledger"><rect x="492" y="182" width="150" height="56" rx="6"/><text x="567" y="206" text-anchor="middle">Ledger</text><text class="sub" x="567" y="223" text-anchor="middle">double-entry, tiyin</text></g>
+          <g class="node" id="n-notify"><rect x="20" y="338" width="150" height="56" rx="6"/><text x="95" y="362" text-anchor="middle">Notifier</text><text class="sub" x="95" y="379" text-anchor="middle">push, SMS fallback</text></g>
+          <g class="node store" id="n-queue"><rect x="256" y="338" width="150" height="56" rx="6"/><text x="331" y="362" text-anchor="middle">Event queue</text><text class="sub" x="331" y="379" text-anchor="middle">outbox events</text></g>
+          <g class="node" id="n-job"><rect x="492" y="338" width="150" height="56" rx="6"/><text x="567" y="362" text-anchor="middle">Auto-debit job</text><text class="sub" x="567" y="379" text-anchor="middle">daily, per instalment</text></g>
+          <g class="node ext" id="n-proc"><rect x="728" y="338" width="150" height="56" rx="6"/><text x="803" y="362" text-anchor="middle">Card processing</text><text class="sub" x="803" y="379" text-anchor="middle">Uzcard, Humo</text></g>
+
+          <g class="edge" id="e-client-api"><path d="M170,68 L254,68"/><text x="212" y="60" text-anchor="middle">apply, buy</text></g>
+          <g class="edge" id="e-api-score"><path d="M406,68 L490,68"/><text x="449" y="60" text-anchor="middle">8 s budget</text></g>
+          <g class="edge" id="e-score-kyc"><path d="M642,68 L726,68"/><text x="685" y="60" text-anchor="middle">PINFL check</text></g>
+          <g class="edge" id="e-api-db"><path d="M331,96 L331,180"/><text x="339" y="142">hold, plan</text></g>
+          <g class="edge" id="e-api-ledger"><path d="M406,90 L500,180"/><text x="462" y="128">purchase entries</text></g>
+          <g class="edge async" id="e-db-queue"><path d="M331,238 L331,336"/><text x="339" y="290">outbox events</text></g>
+          <g class="edge" id="e-job-db"><path d="M500,338 L410,240"/><text x="462" y="284">due instalments</text></g>
+          <g class="edge" id="e-job-ledger"><path d="M567,338 L567,240"/><text x="575" y="290">charge entries</text></g>
+          <g class="edge" id="e-job-proc"><path d="M642,366 L726,366"/><text x="685" y="358" text-anchor="middle">charge card</text></g>
+          <g class="edge async" id="e-queue-notify"><path d="M256,366 L172,366"/><text x="214" y="358" text-anchor="middle">reminders</text></g>
+          <g class="edge async" id="e-notify-client"><path d="M95,338 L95,98"/><text x="103" y="220">push, SMS</text></g>
+        </svg>
+      </div>
+      <figcaption>Top zone: what happens while the customer waits at checkout. Middle row: the plans database and the ledger. Bottom zone: the daily work that charges cards and sends messages. Dashed arrows are events.</figcaption>
+    </figure>
+    <div class="stepper" aria-live="polite">
+      <div class="bar">
+        <button id="s-reset" type="button">Overview</button>
+        <button id="s-back" type="button">Back</button>
+        <button id="s-next" type="button" class="primary">Next</button>
+        <span class="count" id="s-count"></span>
+      </div>
+      <h3 id="s-title"></h3>
+      <ul id="s-body"></ul>
+    </div>
+  </section>
+
+  <section id="deep">
+    <h2><span class="no">05</span>Deep dives</h2>
+    <p>The parts an interviewer pushes on. Each one: the concrete failure, then the fix, then what the fix costs.</p>
+
+    <div class="card">
+      <h3>Scoring is slow on a sale day</h3>
+      <p class="label">What goes wrong</p>
+      <ul>
+        <li>A normal day: identity check <span class="num">0.8 s</span>, credit bureau <span class="num">1.2 s</span>, model <span class="num">0.1 s</span>. About <span class="num">2 s</span> in total.</li>
+        <li>Sale evening: the bureau answers in <span class="num">40 s</span>. The app gives up at <span class="num">30 s</span>.</li>
+        <li>The customer taps "Try again". Each tap starts a new application and a new bureau request, and each bureau request is paid for.</li>
+        <li>About <span class="num">10,000</span> applicants that hour each wait <span class="num">30 s</span> or more, and many leave.</li>
+      </ul>
+      <p class="label">Fix</p>
+      <ul>
+        <li>A total budget of <span class="num">8 s</span>, split into deadlines per call: identity <span class="num">2 s</span>, bureau <span class="num">4 s</span>, model <span class="num">0.5 s</span>, the rest for our own work.</li>
+        <li>When the budget runs out, the API answers <code>manual_review</code> with "We will reply within 15 minutes". The application keeps running in the background.</li>
+        <li>A late result that arrives 3 minutes later is saved like any other. If it approves, a push message tells the customer, and the order waits in the cart.</li>
+        <li>The idempotency key is built from the customer and the order, so a retry returns the same application and makes no second bureau request.</li>
+        <li>Never approve on timeout: that lends money without a real check. Never decline on timeout: the delay is our fault, and we lose a good customer.</li>
+      </ul>
+      <p class="label">What it costs</p>
+      <ul>
+        <li>A manual review team sized for sale days, and a 15-minute promise it must keep.</li>
+        <li>Two code paths, a fast answer and a late answer, that both need tests.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>Two purchases spend the same limit</h3>
+      <p class="label">What goes wrong</p>
+      <ul>
+        <li>Limit <span class="num">12,000,000</span> so'm, nothing used.</li>
+        <li>At 20:00:00, in two browser tabs: a phone for <span class="num">6,000,000</span> and a laptop for <span class="num">7,000,000</span>.</li>
+        <li>Both requests read "available 12,000,000", both pass the check, both save. The customer now owes <span class="num">13,000,000</span> plus markup on a <span class="num">12,000,000</span> limit.</li>
+      </ul>
+      <p class="label">Fix</p>
+      <p>Treat the limit as a balance. A purchase places a hold on it with one conditional update, in the same transaction that creates the hold row:</p>
+<pre>UPDATE credit_limits
+   SET held_tiyin = held_tiyin + 600000000
+ WHERE customer_id = 'c_901'
+   AND limit_tiyin - used_tiyin - held_tiyin >= 600000000;
+<span class="c">-- 1 row changed: the hold is placed. 0 rows changed: not enough limit, decline.</span></pre>
+      <ul>
+        <li>The database runs the check and the change as one step on that row. The second request waits for the first, then sees <span class="num">6,000,000</span> available and changes 0 rows.</li>
+        <li>The hold moves through three states: <code>held</code> at signing, <code>captured</code> when the merchant confirms hand-over (the amount moves from held to used, the plan becomes <code>active</code>), <code>released</code> when the order is cancelled.</li>
+        <li>A cleanup job releases holds with no hand-over after <span class="num">14</span> days (assumption).</li>
+        <li>Each paid instalment moves its principal part, <span class="num">500,000</span>, from used back to available. This assumes a limit that refills; ask the interviewer.</li>
+      </ul>
+      <p class="label">What it costs</p>
+      <ul>
+        <li>If the cleanup job stops, customers see less limit than they really have.</li>
+        <li>All purchases of one customer go through one row. That is fine: one person rarely buys twice in the same second.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>The schedule must add up to the total, to the tiyin</h3>
+      <p class="label">What goes wrong</p>
+      <ul>
+        <li><span class="num">6,000,000</span> so'm over 12 months at 24%: <span class="num">7,440,000 ÷ 12 = 620,000</span>. Exact.</li>
+        <li>Real prices are not round. A phone at <span class="num">5,999,000</span> so'm: <span class="num">5,999,000 × 1.24 = 7,438,760</span> so'm. Divided by 12: <span class="num">619,896.67</span> so'm.</li>
+        <li>Round every instalment down to <span class="num">619,896</span>: 12 payments make <span class="num">7,438,752</span>. After the last payment the plan still shows <span class="num">8</span> so'm owed. The job tries to charge <span class="num">8</span> so'm, the customer gets an "overdue" SMS and calls support.</li>
+        <li>Round every instalment to the nearest so'm, <span class="num">619,897</span>: 12 payments make <span class="num">7,438,764</span>. The customer pays <span class="num">4</span> so'm more than the contract says.</li>
+      </ul>
+      <p class="label">Fix</p>
+      <ul>
+        <li>Work in whole tiyin: the total is <span class="num">743,876,000</span> tiyin.</li>
+        <li>Instalments 1 to 11: the even share rounded up to a whole so'm, <span class="num">619,897</span>.</li>
+        <li>Instalment 12: the total minus the first eleven, <span class="num">7,438,760 − 6,818,867 = 619,893</span>.</li>
+        <li>Sum: <span class="num">7,438,760</span>. Exact.</li>
+        <li>Due dates keep the day of the month of the hand-over. If a month is shorter, use its last day: 31 January, then 28 February, then 31 March (not 28 March).</li>
+        <li>Generate the rows once at signing, store them, and print the same rows in the contract. Never recompute an old schedule with new code.</li>
+      </ul>
+      <p class="label">What it costs</p>
+      <ul>
+        <li>The last instalment differs from the others by a few so'm, and the app has to show it.</li>
+        <li>Stored schedules need versions when early repayment or a partial return changes them.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>Charge every instalment exactly once, and retry by reason</h3>
+      <p class="label">What goes wrong</p>
+      <ul>
+        <li>09:00:00: the job sends a charge of <span class="num">620,000</span> so'm for instalment 3 of plan <code>pl_9001</code>.</li>
+        <li>The processor charges the card, but the answer is lost. Our call times out at 09:00:30.</li>
+        <li>The job restarts at 09:05, sees instalment 3 still <code>due</code>, and charges again. The customer has paid <span class="num">1,240,000</span> and calls support.</li>
+      </ul>
+      <p class="label">Fix</p>
+      <ul>
+        <li>Before calling the processor, write an attempt row: plan <code>pl_9001</code>, instalment 3, attempt 1, status <code>sent</code>, request id <code>pl_9001-3-1</code>. If the processing API accepts a request id, it also refuses a second charge with the same id.</li>
+        <li>A partial unique index (a uniqueness rule that applies only to rows matching a condition) allows at most one unanswered attempt per instalment.</li>
+        <li>On a timeout the status becomes <code>unknown</code>. Before any new attempt, the job asks the processor for the result of <code>pl_9001-3-1</code>. Only a final "declined" allows attempt 2.</li>
+        <li>Each worker takes its own rows with <code>FOR UPDATE SKIP LOCKED</code>: it locks the rows it reads and skips rows another worker has locked, so two workers never take the same instalment.</li>
+        <li>Every night, compare our attempts with the processor's settlement file and correct any difference.</li>
+      </ul>
+<pre><span class="c">-- at most one unanswered charge per instalment</span>
+CREATE UNIQUE INDEX one_open_attempt ON debit_attempts (plan_id, n)
+ WHERE status IN ('sent', 'unknown');
+
+<span class="c">-- each worker takes up to 100 due rows that no other worker holds</span>
+SELECT plan_id, n, amount_tiyin FROM instalments
+ WHERE status IN ('due', 'overdue') AND next_try_at &lt;= now()
+ ORDER BY next_try_at LIMIT 100
+   FOR UPDATE SKIP LOCKED;</pre>
+      <div class="tbl"><table>
+        <thead><tr><th>Decline reason</th><th>What the job does</th></tr></thead>
+        <tbody>
+          <tr><td>Insufficient funds</td><td>Retry: due day at 09:00 and 19:00, then once a day at a different hour until day 7, then every 3 days until day 30. Each failure sends "Top up 620,000 so'm".</td></tr>
+          <tr><td>Card expired, blocked or closed</td><td>Never retry this card. Try the next linked card at once. Ask the customer to link a new card.</td></tr>
+          <tr><td>Timeout or processor error</td><td>Status <code>unknown</code>. Ask for the result before any new attempt. It does not count against the customer.</td></tr>
+          <tr><td>Processor down for hours</td><td>Pause the job. Days without a real attempt do not count toward grace days or penalties.</td></tr>
+        </tbody>
+      </table></div>
+      <figure>
+        <div class="diagram">
+          <svg viewBox="0 28 900 166" role="img" aria-label="Timeline of instalment 3: reminders 3 days and 1 day before, two failed charges on the due date, failed retries on days 1 to 4, grace days 1 to 3, penalty from day 4, paid on day 5">
+            <text class="zone-label" x="12" y="52">MESSAGES</text>
+            <text class="zone-label" x="12" y="96">CHARGES</text>
+            <text class="zone-label" x="12" y="172">STATE</text>
+
+            <text x="160" y="52" text-anchor="middle" style="font-size: 11.5px; fill: var(--muted)">push</text>
+            <text x="240" y="52" text-anchor="middle" style="font-size: 11.5px; fill: var(--muted)">push, SMS</text>
+            <text x="340" y="52" text-anchor="middle" style="font-size: 11.5px; fill: var(--muted)">top-up SMS</text>
+            <text x="440" y="52" text-anchor="middle" style="font-size: 11.5px; fill: var(--muted)">overdue SMS</text>
+            <text x="680" y="52" text-anchor="middle" style="font-size: 11.5px; fill: var(--muted)">penalty notice</text>
+            <text x="760" y="52" text-anchor="middle" style="font-size: 11.5px; fill: var(--muted)">receipt</text>
+
+            <text x="500" y="76" text-anchor="middle" style="font-size: 11.5px; fill: var(--bad)">declined: insufficient funds</text>
+            <circle cx="325" cy="92" r="6" style="fill: var(--bad)"/>
+            <circle cx="355" cy="92" r="6" style="fill: var(--bad)"/>
+            <circle cx="440" cy="92" r="6" style="fill: var(--bad)"/>
+            <circle cx="520" cy="92" r="6" style="fill: var(--bad)"/>
+            <circle cx="600" cy="92" r="6" style="fill: var(--bad)"/>
+            <circle cx="680" cy="92" r="6" style="fill: var(--bad)"/>
+            <circle cx="760" cy="92" r="6" style="fill: var(--good)"/>
+            <text x="772" y="96" style="font-size: 11.5px; fill: var(--good)">paid 621,240</text>
+
+            <path d="M120,120 L880,120" style="fill: none; stroke: currentColor; stroke-width: 1.2"/>
+            <path d="M160,115 L160,125 M240,115 L240,125 M340,115 L340,125 M440,115 L440,125 M520,115 L520,125 M600,115 L600,125 M680,115 L680,125 M760,115 L760,125" style="fill: none; stroke: currentColor; stroke-width: 1.2"/>
+            <text x="160" y="140" text-anchor="middle" style="font-size: 11.5px; fill: var(--muted)">3 days before</text>
+            <text x="240" y="140" text-anchor="middle" style="font-size: 11.5px; fill: var(--muted)">1 day before</text>
+            <text x="340" y="140" text-anchor="middle" style="font-size: 11.5px; fill: var(--muted)">due date</text>
+            <text x="440" y="140" text-anchor="middle" style="font-size: 11.5px; fill: var(--muted)">day 1</text>
+            <text x="520" y="140" text-anchor="middle" style="font-size: 11.5px; fill: var(--muted)">day 2</text>
+            <text x="600" y="140" text-anchor="middle" style="font-size: 11.5px; fill: var(--muted)">day 3</text>
+            <text x="680" y="140" text-anchor="middle" style="font-size: 11.5px; fill: var(--muted)">day 4</text>
+            <text x="760" y="140" text-anchor="middle" style="font-size: 11.5px; fill: var(--muted)">day 5</text>
+
+            <rect x="120" y="154" width="220" height="28" rx="4" style="fill: var(--store); stroke: var(--rule)"/>
+            <text x="230" y="173" text-anchor="middle">scheduled</text>
+            <rect x="340" y="154" width="100" height="28" rx="4" style="fill: var(--accent-soft); stroke: var(--accent)"/>
+            <text x="390" y="173" text-anchor="middle">due</text>
+            <rect x="440" y="154" width="240" height="28" rx="4" style="fill: var(--warn-soft); stroke: var(--rule)"/>
+            <text x="560" y="173" text-anchor="middle">overdue, grace: no penalty</text>
+            <rect x="680" y="154" width="80" height="28" rx="4" style="fill: var(--warn-soft); stroke: var(--warn)"/>
+            <text x="720" y="173" text-anchor="middle">penalty</text>
+            <rect x="760" y="154" width="100" height="28" rx="4" style="fill: none; stroke: var(--good)"/>
+            <text x="810" y="173" text-anchor="middle">paid</text>
+          </svg>
+        </div>
+        <figcaption>Instalment 3, 620,000 so'm. Grace days 1 to 3 carry no penalty; from day 4 the penalty is 0.1% of the overdue amount per day (both assumptions; the contract and the law set the real rule and its cap). Paid on day 5: two penalty days, 2 × 620 = 1,240 so'm.</figcaption>
+      </figure>
+      <p class="label">What it costs</p>
+      <ul>
+        <li>An extra status call after every timeout, and instalments that stay <code>unknown</code> for some minutes.</li>
+        <li>A customer with no money gets a message after each failure, so the retry calendar must stay gentle. Each attempt may also carry a processing fee.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>Returns and early repayment change a signed schedule</h3>
+      <p class="label">What goes wrong</p>
+      <ul>
+        <li>Plan <code>pl_9001</code>: 12 × 620,000. The customer has paid instalment 1.</li>
+        <li>Day 40: the phone goes back to the merchant.</li>
+        <li>Nothing tells the plan. On day 60 the job charges instalment 2 for a phone the customer no longer has.</li>
+      </ul>
+      <p class="label">Fix for a return</p>
+      <ul>
+        <li>The merchant's return call carries an idempotency key. In one transaction: instalments 2 to 12 become <code>cancelled</code>, the plan becomes <code>cancelled</code>, the used limit is freed, and a refund of <span class="num">620,000</span> to the card is queued.</li>
+        <li>Ledger: the merchant owes us <span class="num">6,000,000</span> back, taken from its next payout; the deferred markup is reversed.</li>
+        <li>If a charge is <code>sent</code> or <code>unknown</code> at that moment, wait for its result first, then refund it too.</li>
+        <li>Partial return: a phone for 6,000,000 and a case for 400,000 in one plan; the case comes back. Remove <span class="num">400,000</span> of principal and its <span class="num">96,000</span> markup from the remaining instalments with the same rounding rule, and store the result as schedule version 2.</li>
+      </ul>
+      <p class="label">Fix for early repayment</p>
+      <ul>
+        <li>Month 4, eight instalments left: <span class="num">8 × 620,000 = 4,960,000</span> so'm.</li>
+        <li>With interest on the remaining balance, the customer pays the remaining principal <span class="num">4,000,000</span> plus interest up to today.</li>
+        <li>With a fixed markup, the product rule says how much of the unearned markup is waived. The payoff quote applies that rule and is valid until midnight.</li>
+        <li>A partial early payment either lowers every remaining instalment or shortens the term. Pick one rule per product and store the new schedule as a new version.</li>
+      </ul>
+      <p class="label">What it costs</p>
+      <ul>
+        <li>Markup, penalty and early-repayment rules are versioned data, and each plan keeps the version it was signed under.</li>
+        <li>Refunds, money taken back from merchants and schedule versions all need their own ledger entries and tests.</li>
+      </ul>
+    </div>
+
+    <p class="trap"><b>Common mistake:</b> computing the schedule each time it is shown, from a price stored as a float, so the instalments stop matching the signed contract and no longer add up to the total.</p>
+  </section>
+
+  <section id="trade">
+    <h2><span class="no">06</span>Trade-offs</h2>
+    <div class="tbl"><table>
+      <thead><tr><th>Decision</th><th>Chosen</th><th>Alternative</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td>Scoring timeout</td><td>Answer <code>manual_review</code> after 8 s, finish in the background</td><td>Wait as long as it takes, or decline on timeout</td><td>The customer gets an answer in seconds; we neither lend without a decision nor lose a good customer because of our own delay.</td></tr>
+        <tr><td>Limit check</td><td>One conditional <code>UPDATE</code> on the limit row, holds with an expiry</td><td>Read the balance, check in code, then write</td><td>Two parallel purchases cannot both pass, and no separate lock service is needed.</td></tr>
+        <tr><td>Money type</td><td>Whole tiyin in a <code>bigint</code></td><td>Float or decimal so'm</td><td>Sums are exact, and card processing works in the same unit.</td></tr>
+        <tr><td>Schedule</td><td>Generated once, stored as rows, versioned</td><td>Computed whenever it is shown</td><td>The stored rows match the signed contract even after code changes.</td></tr>
+        <tr><td>Collection</td><td>Our daily job, one attempt row per try</td><td>Recurring charges set up at the card processor</td><td>We decide retry times, card order, penalties and messages; the processor does not know these rules.</td></tr>
+        <tr><td>Events</td><td>Outbox row in the same transaction, published later</td><td>Publish to the queue right after commit</td><td>A crash between commit and publish cannot lose a "charge failed" message.</td></tr>
+        <tr><td>Retry timing</td><td>Fixed calendar per decline reason</td><td>Retry every hour</td><td>Fewer fees and fewer upset customers. Adjust later with data on when salaries arrive.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="follow">
+    <h2><span class="no">07</span>Follow-up questions</h2>
+    <div class="qa">
+      <details><summary>"The charge went through at the processor, but your job crashed before saving it. What happens?"</summary><div>
+        <p>The attempt row was written as <code>sent</code> before the call.</p>
+        <p>On restart the job finds it, asks the processor for the result of <code>pl_9001-3-1</code>, sees success, marks the instalment <code>paid</code> and posts the ledger entries.</p>
+        <p>If the status call also fails, the row stays <code>unknown</code> and nothing new is sent. The nightly settlement file is the final check.</p>
+      </div></details>
+      <details><summary>"The card processor is down for the whole due day. Are these customers overdue?"</summary><div>
+        <p>No. A circuit breaker stops the calls: after 20 errors in a row, the job pauses for 10 minutes before trying again.</p>
+        <p>Instalments stay <code>due</code>. Grace days count from the first day with a real attempt, so the outage adds no penalty.</p>
+        <p>When the processor is back, the job spreads the missed charges over the next hours instead of sending all 180,000 at once.</p>
+      </div></details>
+      <details><summary>"How do penalties work, and how do you keep them within the law?"</summary><div>
+        <p>Penalty rules are data per product version: grace days, rate per day, and a cap as a share of the overdue amount.</p>
+        <p>A nightly job adds one penalty entry per overdue instalment and posts it to the ledger. No penalty is ever charged on a penalty.</p>
+        <p>The job refuses to go past the cap. The cap comes from the contract and the law, not from code. Some products send late fees to charity instead of income; that is one more field in the rule.</p>
+      </div></details>
+      <details><summary>"The customer has two cards. Do you charge the second one?"</summary><div>
+        <p>Only if the signed contract allows charging any linked card.</p>
+        <p>Order: the card the customer chose, then the others by priority. One card per attempt.</p>
+        <p>Expired card: move to the next card at once. Insufficient funds: try the next card in the same run, then follow the retry calendar.</p>
+      </div></details>
+      <details><summary>"How do you send 540,000 reminders a day without duplicates or gaps?"</summary><div>
+        <p>A reminder job at 10:00 Tashkent time selects instalments due in 3 days and in 1 day.</p>
+        <p>Each message gets a key such as <code>remind:pl_9001:3:d-3</code> in the outbox, so a rerun of the job sends nothing twice.</p>
+        <p>Push first; SMS to the +998 number if the push is not opened within 2 hours. No messages at night.</p>
+      </div></details>
+      <details><summary>"What changes at 10 times more plans?"</summary><div>
+        <p>2.5 million attempts a day, about 90 per second in an 8-hour window.</p>
+        <p>Partition <code>instalments</code> by due month and split the job across workers by a hash of <code>plan_id</code>.</p>
+        <p>The real limit is the request rate the card processor allows. Spread charges over the day and agree a higher rate in advance.</p>
+      </div></details>
+      <details><summary>"Where is the customer's personal data, and who can read it?"</summary><div>
+        <p>PINFL and passport are encrypted per column. A hash of the PINFL serves lookups.</p>
+        <p>Only the identity and scoring services can decrypt, and every read is logged.</p>
+        <p>The data stays on servers in Uzbekistan.</p>
+      </div></details>
+    </div>
+  </section>
+
+  <section id="listen">
+    <h2><span class="no">08</span>What the interviewer listens for</h2>
+    <ul class="check">
+      <li>Money in whole tiyin, and a schedule whose 12 instalments add up exactly to the total.</li>
+      <li>A deadline on the scoring call and a defined answer on timeout (manual review), not an open-ended wait.</li>
+      <li>The limit reserved with a single conditional update, and holds that expire.</li>
+      <li>Each charge idempotent per instalment, with an unknown result checked before any retry.</li>
+      <li>Different handling for insufficient funds, an expired card and a timeout.</li>
+      <li>Every money movement in a double-entry ledger, checked each night against the processor's settlement file.</li>
+      <li>Markup, penalty and early-repayment rules kept as versioned data tied to the signed contract.</li>
+      <li>Consent recorded first, and the identity check done through the government services the law allows, without invented integrations.</li>
+    </ul>
+  </section>
+
+  <footer>Numbers on this page are assumptions for the interview, not figures from any company.</footer>
+</div>
+
+<script>
+(() => {
+  // Each step: a title, short lines of text, and the node/edge ids to light up.
+  const STEPS = [
+    { title: "The customer applies", ids: ["n-client", "e-client-api", "n-api", "e-api-db", "n-db"],
+      lines: ["The customer enters PINFL <code>31234567890123</code> and passport <code>AA1234567</code>, and confirms consent with an SMS code sent to <code>+998 90 123 45 67</code>.",
+              "The API saves the consent and its text version before any check runs."] },
+    { title: "Identity check", ids: ["n-api", "e-api-score", "n-score", "e-score-kyc", "n-kyc"],
+      lines: ["The scoring service checks that the PINFL, passport and phone belong to one person, through the government services the law allows.",
+              "Deadline for this call: <span class=\"num\">2 s</span>."] },
+    { title: "Scoring inside an 8-second budget", ids: ["n-api", "e-api-score", "n-score"],
+      lines: ["Credit bureau history and the model give an answer in about <span class=\"num\">2 s</span> on a normal day.",
+              "Approved with a limit of <span class=\"num\">12,000,000</span> so'm, saved together with the model version and the reasons."] },
+    { title: "Failure: scoring runs out of time", ids: ["n-api", "e-api-score", "n-score", "e-api-db", "n-db", "e-client-api", "n-client"],
+      lines: ["At <span class=\"num\">8 s</span> the API stops waiting and saves status <code>manual_review</code>.",
+              "The customer sees \"We will reply within 15 minutes\". The late result is still saved, and an approval sends a push message."] },
+    { title: "Checkout reserves part of the limit", ids: ["n-client", "e-client-api", "n-api", "e-api-db", "n-db"],
+      lines: ["Phone for <span class=\"num\">6,000,000</span> so'm over 12 months, signed with an SMS code.",
+              "One transaction: hold <span class=\"num\">6,000,000</span> of the limit, create the plan and 12 instalments of <span class=\"num\">620,000</span>. Available limit drops from <span class=\"num\">12,000,000</span> to <span class=\"num\">6,000,000</span>."] },
+    { title: "Hand-over: the plan starts and the ledger records it", ids: ["n-api", "e-api-db", "n-db", "e-api-ledger", "n-ledger"],
+      lines: ["The merchant confirms hand-over on 24 November. The hold becomes used limit; the first due date is 24 December.",
+              "Ledger: receivable <span class=\"num\">7,440,000</span>; owed to the merchant <span class=\"num\">6,000,000</span>; deferred markup <span class=\"num\">1,440,000</span>."] },
+    { title: "Reminders before the due date", ids: ["n-job", "e-job-db", "n-db", "e-db-queue", "n-queue", "e-queue-notify", "n-notify", "e-notify-client", "n-client"],
+      lines: ["On 21 and 23 December the daily job finds instalment 1 and writes reminder events to the outbox.",
+              "The notifier sends a push message, then an SMS to the +998 number if the push is not opened."] },
+    { title: "Due date: the auto-debit job charges the card", ids: ["n-job", "e-job-db", "n-db", "e-job-proc", "n-proc", "e-job-ledger", "n-ledger"],
+      lines: ["24 December, 09:00: the job takes instalment 1 (<span class=\"num\">620,000</span> so'm), writes attempt <code>pl_9001-1-1</code> as <code>sent</code>, then charges the Humo card token.",
+              "Success: the instalment is <code>paid</code>, ledger entries are posted, and <span class=\"num\">500,000</span> of principal returns to the available limit."] },
+    { title: "Failure: insufficient funds", ids: ["n-job", "e-job-proc", "n-proc", "e-job-db", "n-db", "e-db-queue", "n-queue", "e-queue-notify", "n-notify", "e-notify-client", "n-client"],
+      lines: ["The processor declines with \"insufficient funds\". The attempt is final, and the instalment stays <code>due</code>.",
+              "Next try at 19:00, then once a day. The customer gets \"Top up 620,000 so'm\".",
+              "An expired card is different: no retry on that card, the job moves to the next linked card."] },
+  ];
+
+  const $ = id => document.getElementById(id);
+  const fig = $("diagram");
+  let step = 0; // 0 = overview, everything visible
+
+  function render() {
+    fig.classList.toggle("stepping", step > 0);
+    fig.querySelectorAll(".on").forEach(el => el.classList.remove("on"));
+    if (step === 0) {
+      $("s-title").textContent = "Overview";
+      $("s-body").innerHTML = "<li>All parts at once. Press <b>Next</b> to follow one request.</li>";
+    } else {
+      const s = STEPS[step - 1];
+      s.ids.forEach(id => { const el = document.getElementById(id); if (el) el.classList.add("on"); });
+      $("s-title").textContent = s.title;
+      $("s-body").innerHTML = s.lines.map(l => `<li>${l}</li>`).join("");
+    }
+    $("s-count").textContent = `Step ${step} of ${STEPS.length}`;
+    $("s-back").disabled = step === 0;
+    $("s-reset").disabled = step === 0;
+    $("s-next").disabled = step === STEPS.length;
+  }
+  const go = to => { step = Math.max(0, Math.min(STEPS.length, to)); render(); };
+  $("s-next").addEventListener("click", () => go(step + 1));
+  $("s-back").addEventListener("click", () => go(step - 1));
+  $("s-reset").addEventListener("click", () => go(0));
+  document.addEventListener("keydown", e => {
+    if (e.target.closest("input, select, textarea, summary")) return;
+    if (e.key === "ArrowRight") go(step + 1);
+    if (e.key === "ArrowLeft") go(step - 1);
+  });
+  render();
+})();
+</script>

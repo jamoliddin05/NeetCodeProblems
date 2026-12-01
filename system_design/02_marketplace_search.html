@@ -1,0 +1,612 @@
+<title>Marketplace Product Search</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@600;700&family=Source+Sans+3:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+  /* Layout: a design doc read top to bottom in interview order; one architecture figure with a step-through of the main request path is the centrepiece. */
+  :root {
+    --bg: #F3F5F7;
+    --panel: #FFFFFF;
+    --ink: #15202B;
+    --muted: #5B6875;
+    --rule: #D8DEE4;
+    --node: #FFFFFF;
+    --store: #E8F0F6;
+    --accent: #0F6E8C;
+    --accent-soft: #DDEFF5;
+    --warn: #A35409;
+    --warn-soft: #FBEBD9;
+    --bad: #B4232C;
+    --good: #1F7A4D;
+    --display: "Schibsted Grotesk", "Avenir Next", system-ui, sans-serif;
+    --body: "Source Sans 3", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0F1418; --panel: #161D23; --ink: #E2E8EE; --muted: #93A1AE; --rule: #27313A;
+      --node: #1B242C; --store: #1A2A36; --accent: #4FB3D4; --accent-soft: #163543;
+      --warn: #F0A44B; --warn-soft: #3A2A16; --bad: #F07178; --good: #5FCB9F;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0F1418; --panel: #161D23; --ink: #E2E8EE; --muted: #93A1AE; --rule: #27313A;
+    --node: #1B242C; --store: #1A2A36; --accent: #4FB3D4; --accent-soft: #163543;
+    --warn: #F0A44B; --warn-soft: #3A2A16; --bad: #F07178; --good: #5FCB9F;
+    color-scheme: dark;
+  }
+
+  body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 17px; line-height: 1.6; }
+  .wrap {
+    max-width: 980px; margin: 0 auto;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 36px 80px;
+    display: grid; gap: 40px;
+  }
+  header { display: grid; gap: 12px; }
+  .eyebrow { margin: 0; font: 600 12px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  h1 { margin: 0; font: 700 clamp(30px, 5vw, 46px)/1.08 var(--display); text-wrap: balance; }
+  h2 { margin: 0; font: 700 24px/1.2 var(--display); text-wrap: balance; display: flex; gap: 12px; align-items: baseline; }
+  h2 .no { font: 600 13px var(--mono); color: var(--accent); }
+  h3 { margin: 0; font: 600 18px/1.3 var(--display); }
+  p { margin: 0; }
+  code, .num { font-family: var(--mono); font-size: .88em; font-variant-numeric: tabular-nums slashed-zero; }
+  a { color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .ask { margin: 0; padding: 14px 18px; background: var(--panel); border: 1px solid var(--rule); border-left: 4px solid var(--accent); border-radius: 0 8px 8px 0; font-size: 19px; max-width: 70ch; }
+  .ask b { font-weight: 600; }
+  .fits { color: var(--muted); max-width: 70ch; }
+
+  /* interview clock: the order and the minutes are real information */
+  .clock { display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); gap: 4px; }
+  .clock a { display: grid; gap: 2px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; text-decoration: none; color: var(--ink); min-width: 0; }
+  .clock .min { font: 600 12px var(--mono); color: var(--accent); }
+  .clock .lbl { font-size: 14px; line-height: 1.25; }
+  @media (max-width: 640px) { .clock { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+  section { display: grid; gap: 16px; scroll-margin-top: 16px; }
+  section > p, section > ul, section > ol, .prose { max-width: 72ch; }
+  ul, ol { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
+
+  .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  @media (max-width: 720px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+  .card { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 16px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+  .card h3 { font-size: 16px; }
+  .label { font: 600 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+
+  .tbl { overflow-x: auto; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; min-width: 560px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  th { font: 600 12px var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); background: var(--bg); }
+  td.n { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  pre { margin: 0; padding: 14px 16px; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; overflow-x: auto; font: 14px/1.55 var(--mono); }
+  pre .c { color: var(--muted); }
+
+  .note { padding: 12px 14px; border-radius: 8px; background: var(--accent-soft); max-width: 72ch; }
+  .trap { padding: 12px 14px; border-radius: 8px; background: var(--warn-soft); max-width: 72ch; }
+  .trap b { color: var(--warn); }
+
+  /* architecture figure + stepper */
+  figure { margin: 0; display: grid; gap: 10px; }
+  .diagram { overflow-x: auto; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 12px; }
+  .diagram svg { display: block; width: 100%; min-width: 760px; height: auto; color: var(--ink); }
+  figcaption { font-size: 15px; color: var(--muted); max-width: 72ch; }
+  svg text { font-family: var(--body); font-size: 13px; fill: currentColor; }
+  svg .node rect { fill: var(--node); stroke: currentColor; stroke-width: 1.2; }
+  svg .node.store rect { fill: var(--store); }
+  svg .node.ext rect { stroke-dasharray: 5 4; }
+  svg .node .sub { font-size: 11px; fill: var(--muted); }
+  svg .edge path { fill: none; stroke: currentColor; stroke-width: 1.3; marker-end: url(#arr); }
+  svg .edge text { font-size: 11.5px; fill: var(--muted); }
+  svg .edge.async path { stroke-dasharray: 6 4; }
+  svg .zone { fill: none; stroke: var(--rule); stroke-width: 1; stroke-dasharray: 3 3; }
+  svg .zone-label { font: 600 11px var(--mono); fill: var(--muted); letter-spacing: .05em; }
+  svg #arr path { fill: currentColor; }
+  svg #arr-on path { fill: var(--accent); }
+  .stepping svg .node, .stepping svg .edge { opacity: .25; transition: opacity .2s; }
+  .stepping svg .on { opacity: 1; }
+  svg .node.on rect { stroke: var(--accent); stroke-width: 2.4; }
+  svg .edge.on path { stroke: var(--accent); stroke-width: 2.2; marker-end: url(#arr-on); }
+  svg .edge.on text { fill: var(--accent); font-weight: 600; }
+  @media (prefers-reduced-motion: reduce) { .stepping svg .node, .stepping svg .edge { transition: none; } }
+
+  .stepper { display: grid; gap: 10px; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 14px 16px; }
+  .stepper .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .stepper .count { font: 13px var(--mono); color: var(--muted); }
+  .stepper h3 { font-size: 17px; }
+  .stepper ul { max-width: 72ch; }
+  button {
+    font: 600 14px var(--body); color: var(--ink); background: var(--panel);
+    border: 1px solid var(--rule); border-radius: 6px; padding: 7px 14px; cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--panel); }
+
+  details { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 16px; }
+  details > summary { cursor: pointer; font-weight: 600; }
+  details[open] > summary { margin-bottom: 8px; }
+  details > div { display: grid; gap: 8px; max-width: 72ch; }
+  .qa { display: grid; gap: 8px; }
+
+  .check { list-style: none; padding: 0; }
+  .check li { padding-left: 26px; position: relative; }
+  .check li::before { content: ""; position: absolute; left: 2px; top: .45em; width: 12px; height: 7px; border-left: 2px solid var(--good); border-bottom: 2px solid var(--good); transform: rotate(-45deg); }
+
+  footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--rule); padding-top: 16px; }
+</style>
+
+<div class="wrap">
+  <header>
+    <p class="eyebrow">System design · 02 of 10</p>
+    <h1>Design product search for a marketplace</h1>
+    <p class="ask"><b>The interviewer says:</b> "Design product search for a marketplace with 10 million products. Users type in Uzbek (Latin or Cyrillic script) or Russian, make typos, and filter by price, brand and category. Results must appear in under 200 ms."</p>
+    <p class="fits">Why a company like this asks it: Uzum Market and Alif's installment shop sell large catalogs to buyers who search in Uzbek and Russian, in two alphabets.</p>
+  </header>
+
+  <!-- Interview clock: links to the sections below, minutes for a 45-minute round. Keep 5 entries. -->
+  <nav class="clock" aria-label="How to spend 45 minutes" style="--n:5">
+    <a href="#req"><span class="min">5 min</span><span class="lbl">Requirements</span></a>
+    <a href="#est"><span class="min">4 min</span><span class="lbl">Estimates</span></a>
+    <a href="#api"><span class="min">7 min</span><span class="lbl">API and data</span></a>
+    <a href="#arch"><span class="min">12 min</span><span class="lbl">Architecture</span></a>
+    <a href="#deep"><span class="min">17 min</span><span class="lbl">Deep dives</span></a>
+  </nav>
+
+  <section id="req">
+    <h2><span class="no">01</span>Requirements</h2>
+    <p>Ask these before drawing anything. Each answer changes the design.</p>
+    <ul>
+      <li><b>In which languages and alphabets do sellers write titles, and in which do buyers type?</b> If a seller writes <code>Smartfon</code> and a buyer types <code>смартфон</code>, plain matching finds nothing. The answer decides how text is processed.</li>
+      <li><b>How fresh must price and stock be in search results?</b> "Within a minute" allows simple batching. "A sold-out item must leave the in-stock filter within seconds" needs a separate fast path for price and stock.</li>
+      <li><b>How many searches per second at peak, and is there a sale night?</b> A sale night can bring <span class="num">3×</span> a normal evening. This sets the number of nodes and copies.</li>
+      <li><b>Which fields are searched: the title only, or also the description and attributes?</b> Descriptions are long and noisy. Searching them makes the index several times bigger and the ranking worse.</li>
+      <li><b>Is ranking the same for everyone, or personal?</b> Personal ranking needs per-user data at query time and stops us from caching popular queries.</li>
+      <li><b>Is stock national or per region?</b> If a buyer in Samarkand must only see items that can reach Samarkand, each document needs a list of regions, and stock events multiply.</li>
+    </ul>
+    <div class="cols">
+      <div class="card"><h3>Functional</h3><ul>
+        <li>Search by text in Uzbek Latin, Uzbek Cyrillic and Russian. A query in one alphabet finds titles written in the other.</li>
+        <li>Find results despite typos: <code>telfon</code> and <code>samsug</code> still find phones.</li>
+        <li>Filter by price range, brand (several at once), category, in stock, and rating.</li>
+        <li>Show facets. A facet is a count of matching products per filter value, such as <code>Samsung (1 240)</code>.</li>
+        <li>Sort by relevance (the default), price, newest, or rating.</li>
+        <li>Suggest whole queries while the buyer types, from the second letter.</li>
+        <li>Show something useful when nothing matches.</li>
+      </ul></div>
+      <div class="card"><h3>Non-functional</h3><ul>
+        <li>Under <span class="num">200 ms</span> at p99, measured at the API. p99 means that 99 of 100 requests are faster.</li>
+        <li>About <span class="num">1,000</span> searches/s at the evening peak and <span class="num">3,000</span>/s on a sale night (see estimates).</li>
+        <li>A price or stock change reaches search in <span class="num">2–5 s</span>. An alert fires above <span class="num">60 s</span>.</li>
+        <li>Cart and checkout never take price or stock from the search index. They read the catalog DB.</li>
+        <li>Search keeps working when one node or one data centre fails.</li>
+        <li>Changing how text is processed must not stop search: the new index is built next to the old one.</li>
+      </ul></div>
+    </div>
+  </section>
+
+  <section id="est">
+    <h2><span class="no">02</span>Estimates</h2>
+    <p>Every number here is an assumption you say out loud, not any company's figure. A <b>shard</b> is one slice of the index stored on one node. A <b>replica</b> is a full copy of a shard on another node.</p>
+    <div class="tbl"><table>
+      <thead><tr><th>Quantity</th><th>Assumption</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><td>Daily active buyers</td><td>4 million of about 37 million people in Uzbekistan</td><td class="n">4,000,000</td></tr>
+        <tr><td>Searches per day</td><td>5 per active buyer</td><td class="n">20 M/day ≈ 230/s</td></tr>
+        <tr><td>Evening peak</td><td>4× the daily average</td><td class="n">~1,000/s</td></tr>
+        <tr><td>Sale-night peak</td><td>3× the evening peak</td><td class="n">~3,000/s</td></tr>
+        <tr><td>Autocomplete requests</td><td>4 per search, each sent after a 150 ms pause in typing</td><td class="n">~4,000/s; ~12,000/s on a sale night</td></tr>
+        <tr><td>Document size</td><td>2 KB per product: title, brand, category path, attributes, numbers</td><td class="n">10 M × 2 KB = 20 GB</td></tr>
+        <tr><td>Index size</td><td>2.5× the documents, for word lists, sort data and the extra Russian field</td><td class="n">~50 GB per copy</td></tr>
+        <tr><td>Primary shards</td><td>about 10 GB per shard</td><td class="n">5 shards</td></tr>
+        <tr><td>Shard copies</td><td>1 primary + 2 replicas of each shard</td><td class="n">15 copies, 150 GB</td></tr>
+        <tr><td>CPU at the evening peak</td><td>each search = 5 shard queries × about 4 ms of CPU</td><td class="n">1,000 × 5 × 4 ms = 20 cores busy</td></tr>
+        <tr><td>Nodes, normal days</td><td>CPU under 50%, so losing one node does not overload the rest; 64 GB RAM per node keeps its shards in memory</td><td class="n">40 cores → 6 nodes × 8 cores</td></tr>
+        <tr><td>Nodes, sale night</td><td>3× the CPU, nodes added the day before</td><td class="n">120 cores → 15 nodes × 8 cores</td></tr>
+        <tr><td>Price and stock changes</td><td>2 million per day; a seller's price list arrives all at once</td><td class="n">~25/s average, 2,000/s bursts</td></tr>
+        <tr><td>Latency budget</td><td>200 ms in total</td><td class="n">network + API 30, cluster 120, re-rank 30, spare 20 ms</td></tr>
+      </tbody>
+    </table></div>
+    <p>So the index is not big: it fits in memory on a few nodes. The hard parts are the 200 ms limit, two alphabets, and fresh prices.</p>
+  </section>
+
+  <section id="api">
+    <h2><span class="no">03</span>API and data model</h2>
+    <p>The search index is an <b>inverted index</b>: for each word it keeps the list of products that contain it, like the index at the back of a book. An <b>analyzer</b> is the chain of steps that turns text into those words: split, lowercase, change the alphabet, cut endings. The same analyzer must run on titles when indexing and on queries when searching, or the words will not match.</p>
+<pre><span class="c"># Search. Prices are whole soums. page_token comes from the previous page.</span>
+GET /v1/search?q=телефон+samsung&amp;category=smartphones&amp;brand=samsung,xiaomi
+              &amp;price_min=2000000&amp;price_max=6000000&amp;in_stock=true&amp;sort=relevance&amp;size=40
+→ 200 {
+    "items": [{"id": 81234567, "title": "Samsung Galaxy A15 4/128 GB qora",
+               "price": 2190000, "rating": 4.7, "in_stock": true, "image": "https://..."}],
+    "total": 3412,
+    "facets": {
+      "brand": [{"value": "samsung", "count": 1240}, {"value": "xiaomi", "count": 980}],
+      "price": [{"to": 2000000, "count": 310}, {"from": 2000000, "to": 6000000, "count": 2620}]
+    },
+    "relaxed_to": null,          <span class="c"># or "samsung a15" when some words were dropped</span>
+    "next_page_token": "eyJzIjpbMTIuNCw4MTIzNDU2N119"
+  }
+
+<span class="c"># Autocomplete. Sent after a 150 ms pause in typing.</span>
+GET /v1/suggest?q=tele
+→ 200 {"suggestions": [{"text": "telefon", "category": "Smartfonlar"},
+                       {"text": "televizor"}, {"text": "telefon g'ilofi"}]}</pre>
+<pre><span class="c"># Kafka topics. Key = product id, so the events of one product stay in order.</span>
+catalog.content       {"product_id": 81234567, "content_ver": 41}
+catalog.price_stock   {"product_id": 81234567, "price": 1990000, "in_stock": true, "price_ver": 977}</pre>
+    <div class="tbl"><table>
+      <thead><tr><th>Store</th><th>Fields</th><th>Key / index</th></tr></thead>
+      <tbody>
+        <tr><td><code>products</code><br>PostgreSQL</td><td><code>id, seller_id, category_id, brand_id, title, description, attributes jsonb, status, content_ver, updated_at</code></td><td>PK <code>id</code>; index <code>(seller_id, status)</code></td></tr>
+        <tr><td><code>product_prices</code><br>PostgreSQL</td><td><code>product_id, price, stock_qty, price_ver, updated_at</code></td><td>PK <code>product_id</code></td></tr>
+        <tr><td><code>outbox</code><br>PostgreSQL</td><td><code>id, topic, key, payload jsonb, created_at</code></td><td>PK <code>id</code>; rows deleted after 1 day</td></tr>
+        <tr><td><code>products_v7</code><br>search index</td><td>see the mapping below</td><td><code>_id</code> = product id; 5 shards by hash of <code>_id</code></td></tr>
+        <tr><td><code>suggest_v3</code><br>search index</td><td><code>text, text.prefix, count, top_category</code></td><td>1 shard, a copy on every node</td></tr>
+        <tr><td><code>zero_results</code><br>analytics DB</td><td><code>day, query, count</code></td><td>PK <code>(day, query)</code></td></tr>
+      </tbody>
+    </table></div>
+<pre><span class="c"># Searches use the alias "products". An alias is a second name that can move to a new index in one step.</span>
+PUT products_v7
+{
+  "settings": {
+    "number_of_shards": 5, "number_of_replicas": 2, "refresh_interval": "1s",
+    "analysis": {
+      "char_filter": {
+        "fold_case":     {"type": "icu_normalizer", "name": "nfkc_cf"},     <span class="c"># ICU plugin: lowercase every alphabet</span>
+        "uz_cyr_to_lat": {"type": "mapping", "mappings": ["ш => sh", "ч => ch", "қ => q", "ғ => g'", "ў => o'",
+                          "х => x", "ҳ => h", "ё => yo", "ю => yu", "я => ya", "ц => ts", "ы => y", "..."]},
+        "no_apostrophe": {"type": "pattern_replace", "pattern": "([og])[ʻʼ'‘’`]", "replacement": "$1"}
+      },
+      "filter": {
+        "split_digits": {"type": "word_delimiter_graph", "split_on_numerics": true},   <span class="c"># 128gb → 128, gb</span>
+        "uz_endings":   {"type": "pattern_replace", "pattern": "^(.{4,})(lari|lar|ning|ni|ga|da|dan)$", "replacement": "$1"},
+        "ru_stem":      {"type": "stemmer", "language": "russian"}
+      },
+      "analyzer": {
+        "latin": {"char_filter": ["fold_case", "uz_cyr_to_lat", "no_apostrophe"], "tokenizer": "standard",
+                  "filter": ["split_digits", "uz_endings", "uz_endings"]},              <span class="c"># twice: Uzbek stacks endings</span>
+        "ru":    {"char_filter": ["fold_case"], "tokenizer": "standard", "filter": ["split_digits", "ru_stem"]}
+      }
+    }
+  },
+  "mappings": {"properties": {
+    "title":        {"type": "text", "analyzer": "latin", "fields": {"ru": {"type": "text", "analyzer": "ru"}}},
+    "brand":        {"type": "keyword"},
+    "category_ids": {"type": "keyword"},      <span class="c"># the whole path: ["electronics", "phones", "smartphones"]</span>
+    "attrs":        {"type": "keyword"},      <span class="c"># "memory=128gb", "color=black"</span>
+    "price":        {"type": "long"},
+    "in_stock":     {"type": "boolean"},
+    "rating":       {"type": "half_float"},
+    "sales_30d":    {"type": "integer"},
+    "created_at":   {"type": "date"},
+    "content_ver":  {"type": "long"},
+    "price_ver":    {"type": "long"}
+  }}
+}</pre>
+  </section>
+
+  <section id="arch">
+    <h2><span class="no">04</span>Architecture</h2>
+    <p>Two paths share one search cluster. The query path along the top row must answer in under <span class="num">200 ms</span>. The indexing path copies changes from the catalog DB into the index within seconds.</p>
+    <p>The catalog DB is the source of truth: it decides price, stock and title. The index is a copy shaped for searching, and it can be a few seconds behind. Changes travel through an <b>outbox</b>, a table the service writes in the same transaction as the change, so the event exists exactly when the change committed. <b>CDC</b> (change data capture) reads those rows from PostgreSQL's write-ahead log, the database's own append-only record of every commit, and publishes them to <b>Kafka</b>, a durable log that consumers read in order.</p>
+    <p>Press <b>Next</b> to follow one search, then one price change. Arrow keys work too.</p>
+    <figure>
+      <div class="diagram" id="diagram">
+        <!-- Conventions: every node is <g class="node" id="n-…">, stores add class "store", outside systems add "ext".
+             Every arrow is <g class="edge" id="e-…"> with a <path> and a short <text> label; add class "async" for queues/events.
+             The STEPS script below lists which ids light up at each step. Keep both markers. -->
+        <svg viewBox="0 0 980 420" role="img" aria-label="The buyer app calls the search API, which queries the search cluster. Seller changes go through the catalog service into the catalog DB, then through CDC and Kafka to indexer workers, which update the search cluster. A nightly signals job also sends ranking data through Kafka.">
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker>
+            <marker id="arr-on" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker>
+          </defs>
+          <g class="node ext" id="n-app"><rect x="20" y="40" width="160" height="60" rx="6"/><text x="100" y="66" text-anchor="middle">Buyer app</text><text class="sub" x="100" y="84" text-anchor="middle">types "телефон"</text></g>
+          <g class="node" id="n-api"><rect x="280" y="40" width="160" height="60" rx="6"/><text x="360" y="66" text-anchor="middle">Search API</text><text class="sub" x="360" y="84" text-anchor="middle">builds query, re-ranks</text></g>
+          <g class="node store" id="n-es"><rect x="540" y="40" width="160" height="60" rx="6"/><text x="620" y="66" text-anchor="middle">Search cluster</text><text class="sub" x="620" y="84" text-anchor="middle">OpenSearch, 5 shards × 3</text></g>
+          <g class="node" id="n-stats"><rect x="800" y="40" width="160" height="60" rx="6"/><text x="880" y="66" text-anchor="middle">Signals job</text><text class="sub" x="880" y="84" text-anchor="middle">sales, rating, nightly</text></g>
+          <g class="node" id="n-indexer"><rect x="540" y="190" width="160" height="60" rx="6"/><text x="620" y="216" text-anchor="middle">Indexer workers</text><text class="sub" x="620" y="234" text-anchor="middle">batch, partial update</text></g>
+          <g class="node store" id="n-kafka"><rect x="800" y="190" width="160" height="60" rx="6"/><text x="880" y="216" text-anchor="middle">Kafka</text><text class="sub" x="880" y="234" text-anchor="middle">content, price_stock</text></g>
+          <g class="node ext" id="n-seller"><rect x="20" y="340" width="160" height="60" rx="6"/><text x="100" y="366" text-anchor="middle">Seller cabinet</text><text class="sub" x="100" y="384" text-anchor="middle">edits, price lists</text></g>
+          <g class="node" id="n-catalog"><rect x="280" y="340" width="160" height="60" rx="6"/><text x="360" y="366" text-anchor="middle">Catalog service</text><text class="sub" x="360" y="384" text-anchor="middle">validates, writes</text></g>
+          <g class="node store" id="n-db"><rect x="540" y="340" width="160" height="60" rx="6"/><text x="620" y="366" text-anchor="middle">Catalog DB</text><text class="sub" x="620" y="384" text-anchor="middle">PostgreSQL + outbox</text></g>
+          <g class="node" id="n-cdc"><rect x="800" y="340" width="160" height="60" rx="6"/><text x="880" y="366" text-anchor="middle">CDC connector</text><text class="sub" x="880" y="384" text-anchor="middle">reads the WAL</text></g>
+
+          <g class="edge" id="e-app-api"><path d="M180,70 L278,70"/><text x="229" y="62" text-anchor="middle">GET /search</text></g>
+          <g class="edge" id="e-api-es"><path d="M440,70 L538,70"/><text x="489" y="62" text-anchor="middle">query + facets</text></g>
+          <g class="edge" id="e-seller-catalog"><path d="M180,370 L278,370"/><text x="229" y="362" text-anchor="middle">new price</text></g>
+          <g class="edge" id="e-catalog-db"><path d="M440,370 L538,370"/><text x="489" y="362" text-anchor="middle">row + outbox</text></g>
+          <g class="edge" id="e-db-cdc"><path d="M700,370 L798,370"/><text x="749" y="362" text-anchor="middle">WAL entries</text></g>
+          <g class="edge async" id="e-cdc-kafka"><path d="M880,340 L880,252"/><text x="872" y="300" text-anchor="end">event, key = id</text></g>
+          <g class="edge async" id="e-stats-kafka"><path d="M880,100 L880,188"/><text x="872" y="150" text-anchor="end">sales, rating</text></g>
+          <g class="edge async" id="e-kafka-indexer"><path d="M800,220 L702,220"/><text x="751" y="212" text-anchor="middle">event batches</text></g>
+          <g class="edge" id="e-indexer-es"><path d="M620,190 L620,102"/><text x="628" y="150">_bulk updates</text></g>
+          <g class="edge" id="e-indexer-db"><path d="M620,250 L620,338"/><text x="628" y="300">read latest row</text></g>
+        </svg>
+      </div>
+      <figcaption>The query path runs along the top row. Changes run from the seller through the catalog DB, CDC and Kafka to the indexer, which writes them into the search cluster.</figcaption>
+    </figure>
+    <div class="stepper" aria-live="polite">
+      <div class="bar">
+        <button id="s-reset" type="button">Overview</button>
+        <button id="s-back" type="button">Back</button>
+        <button id="s-next" type="button" class="primary">Next</button>
+        <span class="count" id="s-count"></span>
+      </div>
+      <h3 id="s-title"></h3>
+      <ul id="s-body"></ul>
+    </div>
+  </section>
+
+  <section id="deep">
+    <h2><span class="no">05</span>Deep dives</h2>
+    <p>The parts an interviewer pushes on. Each one: the concrete failure, then the fix, then what the fix costs.</p>
+
+    <div class="card">
+      <h3>1. <code>telefon</code> and <code>телефон</code> are different strings</h3>
+      <p class="label">Failure</p>
+      <p>A seller lists <code>Smartfon Samsung Galaxy A15 qora</code>. A buyer types <code>смартфон самсунг</code>.</p>
+      <p>A default analyzer turns the title into <code>smartfon</code> and the query into <code>смартфон</code>. The two share no letters, so the result is <span class="num">0</span> products.</p>
+      <p>The Uzbek apostrophe adds a second problem. People type the word for toy as <code>o‘yinchoq</code>, <code>o'yinchoq</code>, <code>oʻyinchoq</code> and <code>oyinchoq</code>: four strings for one word.</p>
+      <p class="label">Fix: one Latin form for every word, at index time and at query time</p>
+      <ul>
+        <li><b>Transliterate.</b> Transliteration rewrites the letters of one alphabet in another. After lowercasing, map Cyrillic to Uzbek Latin letter by letter: <code>ш→sh</code>, <code>ч→ch</code>, <code>қ→q</code>, <code>ғ→g'</code>, <code>ў→o'</code>, <code>х→x</code>, <code>ҳ→h</code>. Russian words go through the same table: <code>холодильник→xolodilnik</code>, which is how Uzbek buyers write it in Latin.</li>
+        <li><b>Drop the apostrophe after <code>o</code> and <code>g</code>,</b> in all its forms (<code>ʻ ʼ ' ‘ ’ `</code>). All four spellings of the toy become <code>oyinchoq</code>.</li>
+        <li><b>Cut common Uzbek endings</b> (<code>-lar, -lari, -ni, -ning, -ga, -da, -dan</code>) only when at least 4 letters remain. Run the rule twice, because Uzbek stacks endings: <code>telefonlarni→telefonlar→telefon</code>. <code>panda</code> keeps its <code>-da</code>. Elasticsearch and OpenSearch ship no Uzbek stemmer, so this is a short custom rule.</li>
+        <li><b>Index the title a second time for Russian.</b> The field <code>title.ru</code> uses the Russian stemmer, which cuts word endings: <code>телефоны</code>, <code>телефона</code> and <code>телефонов</code> all become <code>телефон</code>.</li>
+        <li><b>Query both fields</b> and keep the better score for each product.</li>
+      </ul>
+      <div class="tbl"><table>
+        <thead><tr><th>Buyer types</th><th><code>title</code> (Latin) words</th><th><code>title.ru</code> words</th></tr></thead>
+        <tbody>
+          <tr><td><code>телефон</code></td><td><code>telefon</code></td><td><code>телефон</code></td></tr>
+          <tr><td><code>Telefonlarni</code></td><td><code>telefon</code></td><td><code>telefonlarni</code></td></tr>
+          <tr><td><code>Телефоны Samsung</code></td><td><code>telefony, samsung</code></td><td><code>телефон, samsung</code></td></tr>
+          <tr><td><code>ўйинчоқ</code> or <code>o‘yinchoq</code></td><td><code>oyinchoq</code></td><td>unchanged</td></tr>
+        </tbody>
+      </table></div>
+      <p class="label">Cost</p>
+      <p>Each title is indexed twice: about <span class="num">+40%</span> index size. The letter table loses information: Russian <code>е</code> can be <code>e</code> or <code>ye</code>. Mixed cases still miss: the Russian plural <code>телефоны</code> becomes <code>telefony</code> in the Latin field, one letter away from a Latin <code>telefon</code>, and only the typo retry in the next card finds it. Keep a test set of <span class="num">500</span> real queries with their expected top results and run it on every analyzer change. An index-time analyzer change means building a new index (follow-up 2).</p>
+    </div>
+
+    <div class="card">
+      <h3>2. Typos, and queries that find nothing</h3>
+      <p class="label">Failure</p>
+      <ul>
+        <li><code>samsug galaxy</code>: one letter missing.</li>
+        <li><code>ayfon 15</code> or <code>айфон 15</code>: the brand written the way it sounds. <code>ayfon</code> is <span class="num">4</span> edits away from <code>iphone</code>, too far for any typo rule.</li>
+        <li><code>samsung a15 qora 128gb</code>: every word is required, but the seller wrote <code>128 GB</code> and <code>чёрный</code>, so two words match nothing.</li>
+      </ul>
+      <p>If <span class="num">5%</span> of <span class="num">20 million</span> daily searches end on an empty page, that is <span class="num">1 million</span> lost chances to sell every day.</p>
+      <p class="label">Fix: cheap steps first, expensive steps only when needed</p>
+      <ol>
+        <li><b>Run the normal query first.</b> Most queries are spelled correctly and never pay for typo matching.</li>
+        <li><b>Split digits from letters</b> in the analyzer, so <code>128gb</code> becomes <code>128</code> and <code>gb</code> and matches <code>128 GB</code>.</li>
+        <li><b>Under 10 results: retry with fuzzy matching.</b> Fuzzy matching accepts words within a small edit distance, which is the number of single-letter inserts, deletes, replacements or swaps between two words. Use <code>fuzziness: AUTO</code> (no edits up to 2 letters, 1 edit for 3–5 letters, 2 edits above that), <code>prefix_length: 1</code> (the first letter must match) and <code>max_expansions: 50</code>. <code>samsug→samsung</code> is 1 edit.</li>
+        <li><b>Add synonyms from the logs.</b> When most people who search <code>ayfon</code> click iPhones, add <code>ayfon, айфон, iphone</code> to a synonym list. The list is used only at search time, so a new synonym needs an analyzer reload, not a reindex of 10 million documents.</li>
+        <li><b>Relax the query.</b> Still empty: require 3 of 4 words instead of all 4 (<code>minimum_should_match: 75%</code>) and say so on the page: "Showing results for <code>samsung a15</code>".</li>
+        <li><b>Never show an empty page.</b> Last step: best sellers in the category the query most likely belongs to.</li>
+      </ol>
+      <p>Every query that ends with zero results goes into <code>zero_results</code> with a count. Each morning someone reads the top <span class="num">100</span> and fixes each with a synonym, a letter mapping or a category link. The zero-result rate is a tracked metric; under <span class="num">2%</span> is a reasonable target.</p>
+      <p class="label">Cost</p>
+      <p>A fuzzy query costs <span class="num">3–10×</span> the CPU of a normal one, because each word expands to up to <span class="num">50</span> similar words. If <span class="num">10%</span> of searches need it at about <span class="num">5×</span>, cluster CPU grows by about <span class="num">50%</span>. The retry also adds a second round trip of about <span class="num">50 ms</span> for those searches. Synonyms can bring wrong items, so check each new one by the click rate on its query.</p>
+    </div>
+
+    <div class="card">
+      <h3>3. The best text match is often a phone case</h3>
+      <p class="label">Failure</p>
+      <p>A buyer types <code>iphone 15</code>. The catalog has <span class="num">40</span> iPhone 15 listings and <span class="num">3,000</span> cases and screen protectors titled <code>Chexol iPhone 15 / 15 Pro / 15 Plus</code>.</p>
+      <p>By text score alone, a case that names the phone three times ranks above the phone. The first page shows <span class="num">40</span> cases, and the buyer leaves.</p>
+      <p class="label">Fix: the text score decides what matches; other signals decide the order</p>
+      <p>The text score is <b>BM25</b>: it rises when the query words appear in a short field and when those words are rare in the catalog, and it grows only slowly when a word repeats. A <code>function_score</code> query multiplies it by the other signals:</p>
+<pre>score = text_score
+      × (1 + 0.3 × log10(1 + sales_30d))     <span class="c"># 0 sales: ×1.0, 1,000 sales: ×1.9</span>
+      × (0.8 + 0.1 × rating)                 <span class="c"># rating 1: ×0.9, rating 5: ×1.3</span>
+      × (in_stock ? 1.0 : 0.05)              <span class="c"># sold out moves to the end but stays visible</span>
+      × (category == predicted ? 1.5 : 1.0)  <span class="c"># "iphone 15" → Smartphones, learned from clicks</span></pre>
+      <ul>
+        <li><b>Category prediction.</b> In the last 30 days, say <span class="num">78%</span> of clicks after <code>iphone 15</code> went to Smartphones. Boost that category and show a "Smartphones" chip above the results.</li>
+        <li><b>Two stages.</b> The cluster returns the top <span class="num">200</span> by this cheap score. The API re-ranks those 200 with heavier features, such as the price compared with the category's median, and returns <span class="num">40</span>. A trained ranking model can later replace the hand-set weights in this stage.</li>
+        <li><b>New products.</b> A product with 0 sales never reaches page 1, so items younger than 14 days get a fixed <span class="num">×1.3</span>.</li>
+        <li><b>Filters do not score.</b> Price, brand, category and stock go into <code>filter</code> clauses. They only include or exclude, and the cluster caches their result lists between queries.</li>
+      </ul>
+      <p class="label">Cost</p>
+      <p>The weights are guesses until A/B tests on <span class="num">5%</span> of buyers tune them. Sales feed ranking, so popular items get more popular; the new-item boost and the log scale limit that. Signals are nightly, so a product that started selling well this morning ranks by yesterday's numbers.</p>
+    </div>
+
+    <div class="card">
+      <h3>4. Price and stock change every minute</h3>
+      <p class="label">Failure</p>
+      <p>A sale starts at 00:00. Sellers upload new price lists: <span class="num">1.2 million</span> price changes in <span class="num">10 minutes</span>, about <span class="num">2,000</span> per second.</p>
+      <p>In the simple design, the catalog service rebuilds the whole document on each change (4 reads: product, brand, category, attributes) and sends it to the index.</p>
+      <ul>
+        <li>That is <span class="num">8,000</span> extra reads per second on the catalog DB at the moment sellers are writing to it.</li>
+        <li>If the call to the index fails after the DB commit, the change never reaches search. The old price stays in results until someone edits the product again. Writing to two systems without a shared transaction is called a dual write, and it loses updates exactly this way.</li>
+      </ul>
+      <p class="label">Fix: outbox, a separate price path, and only the fields search needs</p>
+      <ul>
+        <li><b>Outbox and CDC.</b> The price update and its outbox row commit in one transaction. CDC publishes the row to Kafka. If Kafka or the indexer is down, events wait in the log; none are lost.</li>
+        <li><b>Two topics, two owners.</b> <code>catalog.content</code> carries title, brand, category and attribute changes; the indexer reads the latest row and rewrites those fields. <code>catalog.price_stock</code> carries the new values; the indexer writes only <code>price</code> and <code>in_stock</code>. Neither path writes the other's fields, so they cannot overwrite each other.</li>
+        <li><b>Versions stop old events.</b> Each document stores <code>price_ver</code>. The update is a small script: apply the event only if its <code>price_ver</code> is higher than the stored one, otherwise do nothing. A replayed or late event changes nothing.</li>
+        <li><b>Store <code>in_stock</code>, not the count.</b> Say orders reduce stock <span class="num">900,000</span> times a day, but only about <span class="num">3%</span> of those take an item from 1 to 0. The indexer drops the other <span class="num">97%</span> before they reach the index. The exact count lives on the product page, which reads the DB.</li>
+        <li><b>Merge bursts.</b> Each batch holds up to <span class="num">1,000</span> events or <span class="num">1 s</span>; keep only the newest event per product. A seller who changes one price 5 times in a second costs one write.</li>
+      </ul>
+      <div class="tbl"><table>
+        <thead><tr><th>What the buyer sees</th><th>Read from</th><th>How old it can be</th></tr></thead>
+        <tbody>
+          <tr><td>Price in results, price filter and sort</td><td>search index</td><td class="n">2–5 s; alert at 60 s</td></tr>
+          <tr><td>In-stock filter</td><td>search index</td><td class="n">2–5 s</td></tr>
+          <tr><td>New product in results</td><td>search index</td><td class="n">2–5 s</td></tr>
+          <tr><td>Sales and rating in ranking</td><td>search index, nightly job</td><td class="n">up to 24 h</td></tr>
+          <tr><td>Price and stock in cart and checkout</td><td>catalog DB</td><td class="n">0</td></tr>
+        </tbody>
+      </table></div>
+      <p class="label">Cost</p>
+      <p>Two indexing paths to run and watch. A partial update still rewrites the whole document inside the shard, so the saving is in DB reads, network and dropped events, not in the shard's own work. During the few seconds of delay a buyer can see <code>1 990 000</code> in results and <code>2 190 000</code> in the cart; the cart shows the current price with a short notice.</p>
+    </div>
+
+    <div class="card">
+      <h3>5. Autocomplete at 12,000 requests per second</h3>
+      <p class="label">Failure</p>
+      <p>On a sale night the apps send about <span class="num">12,000</span> suggest requests per second.</p>
+      <p>If each one runs the full product query, that is <span class="num">12,000 × 5 shards × 4 ms = 240</span> CPU cores, more than the whole search cluster. And a suggestion slower than about <span class="num">50 ms</span> appears after the buyer has typed the next letter.</p>
+      <p class="label">Fix: a small index of past queries</p>
+      <ul>
+        <li><b>Suggest queries, not products.</b> Keep the <span class="num">2 million</span> most frequent queries of the last 30 days that returned results and got clicks. They are short and worded the way buyers type.</li>
+        <li><b>Edge n-grams.</b> At index time, store every beginning of each word: <code>telefon → te, tel, tele, telef, telefo, telefon</code>. A prefix lookup becomes one exact word lookup. The field uses the same Latin analyzer, so <code>теле</code> finds <code>telefon</code>.</li>
+        <li><b>One shard, a copy on every node.</b> The index is about <span class="num">1 GB</span>, so any node answers alone, in about <span class="num">1 ms</span> of CPU. Order by query count and boost the category the buyer is browsing.</li>
+        <li><b>Cache short prefixes.</b> Prefixes of 2–3 letters are the same for everyone, and there are only a few thousand. Cache the top <span class="num">10,000</span> prefixes for 10 minutes; say they serve half the requests. The rest cost <span class="num">6,000 × 1 ms = 6</span> cores.</li>
+      </ul>
+      <p class="label">Cost</p>
+      <p>A brand-new product appears in suggestions only after people search for it, so seed the list with the names of fast-selling new items. Bad or offensive queries could be suggested, so keep a block list and never suggest a query that returned nothing.</p>
+    </div>
+
+    <p class="trap"><b>Common mistake:</b> treating the search index as the database. Reading the checkout price from the index, or letting the seller service write straight into the index, gives wrong prices whenever the two disagree. The DB decides; the index is a copy that can be a few seconds behind.</p>
+  </section>
+
+  <section id="trade">
+    <h2><span class="no">06</span>Trade-offs</h2>
+    <div class="tbl"><table>
+      <thead><tr><th>Decision</th><th>Chosen</th><th>Alternative</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td>Search engine</td><td>OpenSearch or Elasticsearch</td><td>PostgreSQL full-text search</td><td>Facet counts over millions of matches, per-language analyzers and fuzzy matching are built in. In PostgreSQL the same load would sit on the catalog DB.</td></tr>
+        <tr><td>Moving changes</td><td>Outbox, CDC, Kafka</td><td>Service writes the DB, then the index</td><td>A failed second write loses the change. The outbox row commits together with the data.</td></tr>
+        <tr><td>Price and stock updates</td><td>Partial update of own fields, merged per batch</td><td>Rebuild the whole document</td><td>No catalog reads for a price change, so bursts of 2,000/s stay cheap.</td></tr>
+        <tr><td>Stock in the index</td><td><code>in_stock</code> true or false</td><td>Exact quantity</td><td>About 97% of stock events change nothing search uses and are dropped.</td></tr>
+        <tr><td>Typos</td><td>Fuzzy only when under 10 results</td><td>Fuzzy on every query</td><td>Fuzzy costs 3–10× the CPU, and most queries are spelled correctly.</td></tr>
+        <tr><td>Shard key</td><td>Hash of product id, 5 shards</td><td>One shard per top category</td><td>Categories are uneven: a Phones shard would get a third of all traffic.</td></tr>
+        <tr><td>Autocomplete source</td><td>Past queries</td><td>Beginnings of product titles</td><td>Queries are short and worded the way buyers type. Titles are long seller text full of model numbers.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="follow">
+    <h2><span class="no">07</span>Follow-up questions</h2>
+    <div class="qa">
+      <details><summary>"Why 5 shards and not 50?"</summary><div><ul>
+        <li>Each search waits for the slowest shard it asks.</li>
+        <li>If any shard copy has a 1% chance of a 300 ms pause, a search over 5 shards meets one with probability <code>1 − 0.99⁵ ≈ 5%</code>. Over 50 shards: <code>1 − 0.99⁵⁰ ≈ 40%</code>.</li>
+        <li>Each shard also costs memory and open files. Around 10 GB per shard is comfortable. Add replicas for more throughput, not shards.</li>
+      </ul></div></details>
+      <details><summary>"How do you change an analyzer without stopping search?"</summary><div><ul>
+        <li>Create <code>products_v8</code> with the new mapping.</li>
+        <li>Load it from a DB replica: 10 million documents at 5,000 per second take about 35 minutes.</li>
+        <li>While it loads, the indexers write live events to both v7 and v8. The version checks make the order safe.</li>
+        <li>Compare the top 10 results of 1,000 sample queries, then move the alias <code>products</code> to v8 in one atomic call. Keep v7 for a day to move back.</li>
+      </ul></div></details>
+      <details><summary>"I picked Samsung and all the other brands disappeared from the brand facet. Why?"</summary><div><ul>
+        <li>The brand filter was applied before the brand counts were computed, so only Samsung was left to count.</li>
+        <li>Put the selected brands in a <code>post_filter</code>, which filters the hits after the facet counts are computed. Compute the brand facet with every other filter except brand.</li>
+        <li>The buyer still sees <code>Xiaomi (980)</code> and can add it.</li>
+      </ul></div></details>
+      <details><summary>"A node dies at the start of the sale. What happens?"</summary><div><ul>
+        <li>Each shard copy on it has 2 more copies on other nodes. One becomes primary within seconds, and searches keep working.</li>
+        <li>With 15 nodes, each of the other 14 gets about 7% more load. At 50% CPU before, that is fine.</li>
+        <li>The cluster rebuilds the lost copies, about 10 GB each, from the others. Limit the copy speed so it does not take search CPU.</li>
+        <li>Copies of one shard are placed in different data centres, so losing one data centre also leaves a full set.</li>
+      </ul></div></details>
+      <details><summary>"The CDC connector stopped for 20 minutes. What do buyers see?"</summary><div><ul>
+        <li>Search works on data that is 20 minutes old. Cart and checkout read the DB, so nobody is charged a wrong price.</li>
+        <li>Some sold-out items still show as in stock. The product page shows the truth.</li>
+        <li>The connector resumes from its saved log position, so nothing is lost. PostgreSQL keeps the log for it, so its disk use grows: alert on the replication slot size and on Kafka consumer delay above 60 s.</li>
+      </ul></div></details>
+      <details><summary>"How do you know search got better after a change?"</summary><div><ul>
+        <li>Offline: 1,000 queries with results marked good or bad by people. Compare the top 10 before and after.</li>
+        <li>Online: an A/B test on 5% of buyers. Measure clicks on page 1, add-to-cart from search, the zero-result rate and p99 latency.</li>
+      </ul></div></details>
+      <details><summary>"Can sellers cheat the ranking?"</summary><div><ul>
+        <li>Repeating words in a title: limit titles to 120 characters. BM25 already grows slowly with repeats.</li>
+        <li>Fake sales: count only delivered, not returned, orders, and count unique buyers.</li>
+      </ul></div></details>
+    </div>
+  </section>
+
+  <section id="listen">
+    <h2><span class="no">08</span>What the interviewer listens for</h2>
+    <ul class="check">
+      <li>You said the catalog DB is the source of truth and the index is a copy a few seconds behind, and checkout never reads price from the index.</li>
+      <li>You moved changes with an outbox or CDC and a queue, not a dual write, and gave the expected delay and the alert threshold.</li>
+      <li>You gave a concrete two-alphabet example, such as <code>telefon</code> and <code>телефон</code>, and ran the same analyzer at index time and at query time.</li>
+      <li>You kept filters out of scoring and knew how to keep other brands' counts when one brand is selected.</li>
+      <li>You kept price and stock out of full reindexing and stored <code>in_stock</code> instead of the count.</li>
+      <li>You used fuzzy matching as a retry with a stated cost, and had a plan for zero-result queries.</li>
+      <li>You sized shards and replicas from numbers and explained replicas as both throughput and failure protection.</li>
+      <li>You split the 200 ms budget between network, cluster and re-ranking.</li>
+    </ul>
+  </section>
+
+  <footer>Numbers on this page are assumptions for the interview, not figures from any company.</footer>
+</div>
+
+<script>
+(() => {
+  // Each step: a title, short lines of text, and the node/edge ids to light up.
+  const STEPS = [
+    { title: "A buyer types a query", ids: ["n-app", "e-app-api", "n-api"],
+      lines: ["The app sends <code>GET /v1/search?q=телефон samsung&amp;in_stock=true</code>.",
+              "The API trims the text, cuts it at <span class=\"num\">100</span> characters, and keeps the filters apart from the text."] },
+    { title: "One query: text for scoring, filters for including", ids: ["n-api", "e-api-es", "n-es"],
+      lines: ["The text goes to <code>title</code> (Latin form) and <code>title.ru</code> (Russian stems). Price, brand, category and stock go into <code>filter</code> clauses, which do not change the score and are cached.",
+              "Facet counts are computed in the same request."] },
+    { title: "Each shard answers for its part", ids: ["n-es"],
+      lines: ["The receiving node sends the query to one copy of each of the <span class=\"num\">5</span> shards. Each returns its top <span class=\"num\">200</span> and its facet counts.",
+              "The receiving node merges them, in about <span class=\"num\">40–80 ms</span> at p99."] },
+    { title: "Re-rank and answer", ids: ["n-api", "e-app-api", "n-app"],
+      lines: ["The API re-ranks the <span class=\"num\">200</span> candidates with sales, rating and stock, keeps <span class=\"num\">40</span>, and returns them with the facets.",
+              "With fewer than <span class=\"num\">10</span> results it first retries with typo matching (deep dive 2)."] },
+    { title: "A seller lowers a price", ids: ["n-seller", "e-seller-catalog", "n-catalog", "e-catalog-db", "n-db"],
+      lines: ["The price goes from <code>2 190 000</code> to <code>1 990 000</code> soum. One transaction updates <code>product_prices</code> and inserts an outbox row.",
+              "From this moment the DB is right and the index is behind."] },
+    { title: "CDC turns the commit into an event", ids: ["n-db", "e-db-cdc", "n-cdc", "e-cdc-kafka", "n-kafka"],
+      lines: ["The CDC connector reads the outbox row from the write-ahead log and publishes it to <code>catalog.price_stock</code> with the product id as key.",
+              "Same key, same partition, so one product's events stay in order. If the connector stops, it resumes from its saved log position."] },
+    { title: "The indexer writes only the changed fields", ids: ["n-kafka", "e-kafka-indexer", "n-indexer", "e-indexer-es", "n-es"],
+      lines: ["It collects up to <span class=\"num\">1,000</span> events or <span class=\"num\">1 s</span>, keeps the newest event per product, and sends one <code>_bulk</code> request that sets only <code>price</code> and <code>in_stock</code>.",
+              "The index makes new writes searchable every second (its refresh interval). Typical delay from commit to search: <span class=\"num\">2–5 s</span>."] },
+    { title: "A title edit rewrites the content fields", ids: ["n-indexer", "e-indexer-db", "n-db", "e-indexer-es", "n-es"],
+      lines: ["A content event carries only the id and <code>content_ver</code>. The indexer reads the latest product, brand, category and attributes, and writes all content fields.",
+              "If the DB replica it reads has an older <code>content_ver</code> than the event, it waits <span class=\"num\">0.5 s</span> and reads again."] },
+    { title: "Ranking signals arrive once a night", ids: ["n-stats", "e-stats-kafka", "n-kafka", "e-kafka-indexer", "n-indexer", "e-indexer-es", "n-es"],
+      lines: ["A nightly job computes <code>sales_30d</code> and <code>rating</code> for each product and sends only the values that changed, say <span class=\"num\">600,000</span> of <span class=\"num\">10 million</span>.",
+              "They go through the same partial-update path, so no full reindex is needed."] },
+  ];
+
+  const $ = id => document.getElementById(id);
+  const fig = $("diagram");
+  let step = 0; // 0 = overview, everything visible
+
+  function render() {
+    fig.classList.toggle("stepping", step > 0);
+    fig.querySelectorAll(".on").forEach(el => el.classList.remove("on"));
+    if (step === 0) {
+      $("s-title").textContent = "Overview";
+      $("s-body").innerHTML = "<li>All parts at once. Press <b>Next</b> to follow one request.</li>";
+    } else {
+      const s = STEPS[step - 1];
+      s.ids.forEach(id => { const el = document.getElementById(id); if (el) el.classList.add("on"); });
+      $("s-title").textContent = s.title;
+      $("s-body").innerHTML = s.lines.map(l => `<li>${l}</li>`).join("");
+    }
+    $("s-count").textContent = `Step ${step} of ${STEPS.length}`;
+    $("s-back").disabled = step === 0;
+    $("s-reset").disabled = step === 0;
+    $("s-next").disabled = step === STEPS.length;
+  }
+  const go = to => { step = Math.max(0, Math.min(STEPS.length, to)); render(); };
+  $("s-next").addEventListener("click", () => go(step + 1));
+  $("s-back").addEventListener("click", () => go(step - 1));
+  $("s-reset").addEventListener("click", () => go(0));
+  document.addEventListener("keydown", e => {
+    if (e.target.closest("input, select, textarea, summary")) return;
+    if (e.key === "ArrowRight") go(step + 1);
+    if (e.key === "ArrowLeft") go(step - 1);
+  });
+  render();
+})();
+</script>

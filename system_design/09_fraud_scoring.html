@@ -1,0 +1,664 @@
+<title>Real-Time Payment Fraud Scoring</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@600;700&family=Source+Sans+3:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+  /* Layout: a design doc read top to bottom in interview order; one architecture figure with a step-through of the main request path is the centrepiece. */
+  :root {
+    --bg: #F3F5F7;
+    --panel: #FFFFFF;
+    --ink: #15202B;
+    --muted: #5B6875;
+    --rule: #D8DEE4;
+    --node: #FFFFFF;
+    --store: #E8F0F6;
+    --accent: #0F6E8C;
+    --accent-soft: #DDEFF5;
+    --warn: #A35409;
+    --warn-soft: #FBEBD9;
+    --bad: #B4232C;
+    --good: #1F7A4D;
+    --display: "Schibsted Grotesk", "Avenir Next", system-ui, sans-serif;
+    --body: "Source Sans 3", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0F1418; --panel: #161D23; --ink: #E2E8EE; --muted: #93A1AE; --rule: #27313A;
+      --node: #1B242C; --store: #1A2A36; --accent: #4FB3D4; --accent-soft: #163543;
+      --warn: #F0A44B; --warn-soft: #3A2A16; --bad: #F07178; --good: #5FCB9F;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0F1418; --panel: #161D23; --ink: #E2E8EE; --muted: #93A1AE; --rule: #27313A;
+    --node: #1B242C; --store: #1A2A36; --accent: #4FB3D4; --accent-soft: #163543;
+    --warn: #F0A44B; --warn-soft: #3A2A16; --bad: #F07178; --good: #5FCB9F;
+    color-scheme: dark;
+  }
+
+  body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 17px; line-height: 1.6; }
+  .wrap {
+    max-width: 980px; margin: 0 auto;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 36px 80px;
+    display: grid; gap: 40px;
+  }
+  header { display: grid; gap: 12px; }
+  .eyebrow { margin: 0; font: 600 12px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  h1 { margin: 0; font: 700 clamp(30px, 5vw, 46px)/1.08 var(--display); text-wrap: balance; }
+  h2 { margin: 0; font: 700 24px/1.2 var(--display); text-wrap: balance; display: flex; gap: 12px; align-items: baseline; }
+  h2 .no { font: 600 13px var(--mono); color: var(--accent); }
+  h3 { margin: 0; font: 600 18px/1.3 var(--display); }
+  p { margin: 0; }
+  code, .num { font-family: var(--mono); font-size: .88em; font-variant-numeric: tabular-nums slashed-zero; }
+  a { color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .ask { margin: 0; padding: 14px 18px; background: var(--panel); border: 1px solid var(--rule); border-left: 4px solid var(--accent); border-radius: 0 8px 8px 0; font-size: 19px; max-width: 70ch; }
+  .ask b { font-weight: 600; }
+  .fits { color: var(--muted); max-width: 70ch; }
+
+  /* interview clock: the order and the minutes are real information */
+  .clock { display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); gap: 4px; }
+  .clock a { display: grid; gap: 2px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; text-decoration: none; color: var(--ink); min-width: 0; }
+  .clock .min { font: 600 12px var(--mono); color: var(--accent); }
+  .clock .lbl { font-size: 14px; line-height: 1.25; }
+  @media (max-width: 640px) { .clock { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+  section { display: grid; gap: 16px; scroll-margin-top: 16px; }
+  section > p, section > ul, section > ol, .prose { max-width: 72ch; }
+  ul, ol { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
+
+  .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  @media (max-width: 720px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+  .card { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 16px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+  .card h3 { font-size: 16px; }
+  .label { font: 600 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+
+  .tbl { overflow-x: auto; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; min-width: 560px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  th { font: 600 12px var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); background: var(--bg); }
+  td.n { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  pre { margin: 0; padding: 14px 16px; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; overflow-x: auto; font: 14px/1.55 var(--mono); }
+  pre .c { color: var(--muted); }
+
+  .note { padding: 12px 14px; border-radius: 8px; background: var(--accent-soft); max-width: 72ch; }
+  .trap { padding: 12px 14px; border-radius: 8px; background: var(--warn-soft); max-width: 72ch; }
+  .trap b { color: var(--warn); }
+
+  /* architecture figure + stepper */
+  figure { margin: 0; display: grid; gap: 10px; }
+  .diagram { overflow-x: auto; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 12px; }
+  .diagram svg { display: block; width: 100%; min-width: 760px; height: auto; color: var(--ink); }
+  figcaption { font-size: 15px; color: var(--muted); max-width: 72ch; }
+  svg text { font-family: var(--body); font-size: 13px; fill: currentColor; }
+  svg .node rect { fill: var(--node); stroke: currentColor; stroke-width: 1.2; }
+  svg .node.store rect { fill: var(--store); }
+  svg .node.ext rect { stroke-dasharray: 5 4; }
+  svg .node .sub { font-size: 11px; fill: var(--muted); }
+  svg .edge path { fill: none; stroke: currentColor; stroke-width: 1.3; marker-end: url(#arr); }
+  svg .edge text { font-size: 11.5px; fill: var(--muted); }
+  svg .edge.async path { stroke-dasharray: 6 4; }
+  svg .zone { fill: none; stroke: var(--rule); stroke-width: 1; stroke-dasharray: 3 3; }
+  svg .zone-label { font: 600 11px var(--mono); fill: var(--muted); letter-spacing: .05em; }
+  svg #arr path { fill: currentColor; }
+  svg #arr-on path { fill: var(--accent); }
+  .stepping svg .node, .stepping svg .edge { opacity: .25; transition: opacity .2s; }
+  .stepping svg .on { opacity: 1; }
+  svg .node.on rect { stroke: var(--accent); stroke-width: 2.4; }
+  svg .edge.on path { stroke: var(--accent); stroke-width: 2.2; marker-end: url(#arr-on); }
+  svg .edge.on text { fill: var(--accent); font-weight: 600; }
+  @media (prefers-reduced-motion: reduce) { .stepping svg .node, .stepping svg .edge { transition: none; } }
+
+  .stepper { display: grid; gap: 10px; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 14px 16px; }
+  .stepper .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .stepper .count { font: 13px var(--mono); color: var(--muted); }
+  .stepper h3 { font-size: 17px; }
+  .stepper ul { max-width: 72ch; }
+  button {
+    font: 600 14px var(--body); color: var(--ink); background: var(--panel);
+    border: 1px solid var(--rule); border-radius: 6px; padding: 7px 14px; cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--panel); }
+
+  details { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 16px; }
+  details > summary { cursor: pointer; font-weight: 600; }
+  details[open] > summary { margin-bottom: 8px; }
+  details > div { display: grid; gap: 8px; max-width: 72ch; }
+  .qa { display: grid; gap: 8px; }
+
+  .check { list-style: none; padding: 0; }
+  .check li { padding-left: 26px; position: relative; }
+  .check li::before { content: ""; position: absolute; left: 2px; top: .45em; width: 12px; height: 7px; border-left: 2px solid var(--good); border-bottom: 2px solid var(--good); transform: rotate(-45deg); }
+
+  footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--rule); padding-top: 16px; }
+</style>
+
+<div class="wrap">
+  <header>
+    <p class="eyebrow">System design · 09 of 10</p>
+    <h1>Design real-time payment fraud scoring</h1>
+    <p class="ask"><b>The interviewer says:</b> "Design a fraud check that runs on every card payment and transfer in a banking app. It must answer allow, challenge (ask for an extra code) or block within 100 ms, and analysts must be able to add new rules without a deploy."</p>
+    <p class="fits">Uzum and Alif both run banking apps in Uzbekistan with instant transfers between Uzcard and Humo cards.</p>
+  </header>
+
+  <nav class="clock" aria-label="How to spend 45 minutes" style="--n:5">
+    <a href="#req"><span class="min">5 min</span><span class="lbl">Requirements</span></a>
+    <a href="#est"><span class="min">4 min</span><span class="lbl">Estimates</span></a>
+    <a href="#api"><span class="min">7 min</span><span class="lbl">API and data</span></a>
+    <a href="#arch"><span class="min">12 min</span><span class="lbl">Architecture</span></a>
+    <a href="#deep"><span class="min">17 min</span><span class="lbl">Deep dives</span></a>
+  </nav>
+
+  <section id="req">
+    <h2><span class="no">01</span>Requirements</h2>
+    <p>Ask these before drawing anything. Each answer changes the design.</p>
+    <ul>
+      <li><b>Which payments go through the check?</b> Transfers inside the app are fully under our control. Card payments in shops arrive from the card network with their own deadline. Assume in-app transfers and payments, plus online payments with cards this bank issued.</li>
+      <li><b>Where is 100 ms measured, and for what share of requests?</b> If it is the 99th percentile (99 of 100 calls are faster) as seen by the payment service, the network and any queueing sit inside the budget. Assume exactly that.</li>
+      <li><b>What can a challenge be?</b> An SMS code does not help when the attacker controls the customer's phone number. Assume three kinds: SMS code, confirmation in the app on a trusted phone, and a face check against the photo taken when the account was opened.</li>
+      <li><b>Who pays when fraud gets through, and what does a wrong block cost?</b> If the bank refunds victims, it accepts more friction for customers. The two costs together set the thresholds.</li>
+      <li><b>Who writes rules, and how fast must a rule take effect?</b> Assume analysts, within minutes, with a second analyst approving. This decides how rules are stored and reloaded.</li>
+      <li><b>Do we get labels?</b> A label is a confirmed answer for a past payment: fraud or genuine. Sources are chargebacks (a card payment the customer disputes and the card network reverses), customer complaints and analyst decisions. Without labels nobody can measure a rule or train a model.</li>
+    </ul>
+    <div class="cols">
+      <div class="card"><h3>Functional</h3><ul>
+        <li>Score every payment and transfer before money moves; answer allow, challenge or block, with reasons.</li>
+        <li>Features: velocity counters, device, recipient, time of day, amount compared with the customer's history.</li>
+        <li>Rules stored as data: create, test on past data, run in shadow mode, approve, activate, roll back. No deploy.</li>
+        <li>A machine-learning model score that rules can use.</li>
+        <li>Slower checks after the decision, and cases for analysts.</li>
+        <li>Labels from chargebacks, complaints and analysts flow back into rule statistics and model training.</li>
+      </ul></div>
+      <div class="card"><h3>Non-functional</h3><ul>
+        <li>Decision in at most <span class="num">100 ms</span> at the 99th percentile, measured by the caller. Target <span class="num">50 ms</span> inside the risk service.</li>
+        <li>Payments keep working when the risk service is down, with a fallback decided in advance per amount.</li>
+        <li>Peak of <span class="num">2,000</span> decisions per second.</li>
+        <li>Every decision stored with its features, rules release and model version, for disputes and audits.</li>
+        <li>Every rule change logged with the author and the approver.</li>
+      </ul></div>
+    </div>
+  </section>
+
+  <section id="est">
+    <h2><span class="no">02</span>Estimates</h2>
+    <p>All numbers are assumptions you say out loud. Round them; only the order of magnitude matters.</p>
+    <div class="tbl"><table>
+      <thead><tr><th>Quantity</th><th>Assumption</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><td>Active app users</td><td>37 million people in Uzbekistan; assume 5 million use this bank's app each month</td><td class="n">5,000,000</td></tr>
+        <tr><td>Payments and transfers per day</td><td>2 per active user per day</td><td class="n">10 million</td></tr>
+        <tr><td>Average rate</td><td>10,000,000 ÷ 86,400 s</td><td class="n">≈ 116 / s</td></tr>
+        <tr><td>Peak rate</td><td>salary-day evening or a holiday: 10 times the average</td><td class="n">≈ 1,200 / s, plan for 2,000</td></tr>
+        <tr><td>Redis commands</td><td>4 counter keys per payment (card, device, recipient, user), 5 commands each</td><td class="n">2,000 × 20 = 40,000 / s</td></tr>
+        <tr><td>Counter memory</td><td>10 million payments × 4 keys = 40 million entries kept for 24 h, ~30 bytes each, plus ~16 million keys at ~100 bytes</td><td class="n">1.2 + 1.6 ≈ 3 GB</td></tr>
+        <tr><td>Decision log</td><td>10 million × 2 KB of features and reasons</td><td class="n">20 GB / day, ~1.8 TB for 90 days</td></tr>
+        <tr><td>Fraud base rate</td><td>assume 1 in 10,000 payments is fraud</td><td class="n">≈ 1,000 / day</td></tr>
+        <tr><td>Analysts</td><td>assume 2,000 cases a day, 80 cases per analyst per day</td><td class="n">25 analysts</td></tr>
+      </tbody>
+    </table></div>
+    <p class="note">The main point: the request rate is moderate. One Redis node handles about 100,000 simple commands per second, so a 3-shard cluster is more than enough. The hard parts are the 100 ms budget, what happens when the check fails, and keeping wrong blocks rare.</p>
+  </section>
+
+  <section id="api">
+    <h2><span class="no">03</span>API and data model</h2>
+    <p>Idempotency means that a repeated request has the same effect as the first one. Here the payment id is the key: a retry of the same payment gets the stored decision back and does not add to the counters a second time.</p>
+<pre><span class="c"># Called by the payment service before money moves. Caller timeout: 100 ms.</span>
+POST /v1/risk/decisions
+Idempotency-Key: pay_7731
+{"payment_id": "pay_7731", "type": "p2p_transfer", "user_id": "u_4410",
+ "card_id": "card_88", "recipient_card_hash": "h_9f2c", "recipient_network": "humo",
+ "amount_tiyin": 500000000, "device_id": "dev_a71", "ts": "2026-11-24T02:14:09+05:00"}
+→ 200 {"decision": "challenge", "challenge_type": "face_check", "score": 0.91,
+       "reasons": ["device_age_lt_24h", "new_recipient", "amount_8x_p95", "night_hour"],
+       "release": 412, "model": "m-2026-11-10"}
+<span class="c">#     decision is one of: allow | challenge | block</span>
+
+<span class="c"># The payment service reports what happened next. This becomes a weak label.</span>
+POST /v1/risk/decisions/pay_7731/outcome   {"challenge_result": "failed", "status": "cancelled"}
+
+<span class="c"># Analyst console. A new rule always starts in shadow mode.</span>
+POST /v1/rules                {"name": "new device, new recipient, big amount", "when": {...}, "action": "challenge"}
+                              → 201 {"rule_id": "r_88", "version": 1, "mode": "shadow"}
+POST /v1/rules/r_88/backtest  {"from": "2026-10-01", "to": "2026-10-31"}
+                              → 200 {"would_hit": 12450, "hit_known_fraud": 310, "hit_known_good": 5120}
+POST /v1/releases             {"rules": [["r_88", 3, "active"], ...], "approved_by": "an_12"}
+                              → 201 {"release": 413}
+POST /v1/labels               Idempotency-Key: cb_5521
+                              {"payment_id": "pay_7731", "label": "fraud", "source": "chargeback"}</pre>
+    <p>The request carries a hash of the recipient's card number, never the number itself. Amounts are whole tiyin (<span class="num">1</span> so'm = <span class="num">100</span> tiyin): <span class="num">500000000</span> tiyin is <span class="num">5,000,000</span> so'm.</p>
+    <div class="tbl"><table>
+      <thead><tr><th>Store</th><th>Table or key</th><th>Columns or value</th><th>Key / index</th></tr></thead>
+      <tbody>
+        <tr><td>PostgreSQL</td><td><code>rules</code></td><td><code>rule_id, version, name, condition (JSON), action, created_by, created_at</code></td><td>PK <code>(rule_id, version)</code>; rows never change, an edit is a new version</td></tr>
+        <tr><td>PostgreSQL</td><td><code>releases</code></td><td><code>release_id, rule_versions, modes, published_by, approved_by, published_at</code></td><td>PK <code>release_id</code>; the risk service loads one release as a whole</td></tr>
+        <tr><td>Redis</td><td><code>vel:card:{card_id}</code>, sorted set</td><td>member: payment id and amount; score: time in ms</td><td>expires 25 h after the last write; same shape for <code>vel:dev:</code>, <code>vel:rcpt:</code>, <code>vel:user:</code></td></tr>
+        <tr><td>Redis</td><td><code>prof:{user_id}</code>, hash</td><td><code>p95_amount_90d, usual_hours, known_devices, known_recipients</code></td><td>rebuilt each night, updated from the stream</td></tr>
+        <tr><td>Column store</td><td><code>decisions</code></td><td><code>payment_id, ts, user_id, decision, score, release_id, model_version, features, fired_rules, shadow_rules, latency_ms</code></td><td>partition by day; sorted by <code>(user_id, ts)</code></td></tr>
+        <tr><td>PostgreSQL</td><td><code>cases</code></td><td><code>case_id, user_id, payment_ids, reason, priority, status, assignee, due_by, outcome</code></td><td>index <code>(status, priority, created_at)</code></td></tr>
+        <tr><td>PostgreSQL</td><td><code>labels</code></td><td><code>payment_id, label, source, reported_at, confirmed_at</code></td><td>PK <code>payment_id</code></td></tr>
+      </tbody>
+    </table></div>
+    <p>A sorted set is a Redis structure that keeps unique members ordered by a number; here the number is the payment time, so "how many in the last 10 minutes" is one range count. A column store (for example ClickHouse) keeps each column separately and scans billions of rows quickly, which backtests need.</p>
+    <p>The features that rules and the model see for one transfer, the 02:14 transfer from the SIM-swap example below:</p>
+    <div class="tbl"><table>
+      <thead><tr><th>Feature</th><th>Example</th><th>Where it comes from</th></tr></thead>
+      <tbody>
+        <tr><td><code>card_tx_10m</code>, <code>card_tx_24h</code></td><td class="n">1, 1</td><td>Velocity counters per card. A velocity counter counts how many payments one card, device or recipient made in a recent time window.</td></tr>
+        <tr><td><code>device_tx_10m</code>, <code>recipient_senders_1h</code></td><td class="n">1, 3</td><td>Velocity counters per device and per recipient card</td></tr>
+        <tr><td><code>device_age_hours</code></td><td class="n">0.4</td><td>When this device first appeared for this user. The device id is a fingerprint: an id built from what the app can read, such as the install id, phone model and OS version, so a reinstall on the same phone is still recognized.</td></tr>
+        <tr><td><code>recipient_is_new</code></td><td class="n">true</td><td>The user has never sent money to this card hash before</td></tr>
+        <tr><td><code>hour_unusual</code></td><td class="n">true (02:14)</td><td>The user's usual hours over the last 90 days</td></tr>
+        <tr><td><code>amount_vs_p95</code></td><td class="n">8.3</td><td>5,000,000 ÷ 600,000, the amount that 95 of the user's last 100 payments did not exceed</td></tr>
+        <tr><td><code>login_method</code></td><td class="n">sms_new_device</td><td>The app session: how the user logged in on this phone</td></tr>
+        <tr><td><code>model_score</code></td><td class="n">0.91</td><td>The model server, from all features above</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="arch">
+    <h2><span class="no">04</span>Architecture</h2>
+    <p>Press <b>Next</b> to follow one suspicious transfer through the check, then what happens when the risk service is down. Arrow keys work too.</p>
+    <figure>
+      <div class="diagram" id="diagram">
+        <!-- Conventions: every node is <g class="node" id="n-…">, stores add class "store", outside systems add "ext".
+             Every arrow is <g class="edge" id="e-…"> with a <path> and a short <text> label; add class "async" for queues/events.
+             The STEPS script below lists which ids light up at each step. Keep both markers. -->
+        <svg viewBox="0 0 900 426" role="img" aria-label="The banking app sends a transfer to the payment service, which asks the risk API for a decision. The risk API reads Redis, calls the model server and uses rules from the rules store. Decisions go to an event stream, where asynchronous checks open cases in the analyst console; disputes add labels.">
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker>
+            <marker id="arr-on" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker>
+          </defs>
+          <rect class="zone" x="8" y="8" width="884" height="236" rx="8"/>
+          <text class="zone-label" x="18" y="26">IN THE PAYMENT PATH · UNDER 100 MS</text>
+          <rect class="zone" x="8" y="290" width="884" height="124" rx="8"/>
+          <text class="zone-label" x="18" y="404">AFTER THE DECISION · SECONDS TO WEEKS</text>
+
+          <g class="node ext" id="n-app"><rect x="20" y="40" width="150" height="56" rx="6"/><text x="95" y="64" text-anchor="middle">Banking app</text><text class="sub" x="95" y="81" text-anchor="middle">device id, +998 login</text></g>
+          <g class="node" id="n-pay"><rect x="256" y="40" width="150" height="56" rx="6"/><text x="331" y="64" text-anchor="middle">Payment service</text><text class="sub" x="331" y="81" text-anchor="middle">transfers, card payments</text></g>
+          <g class="node" id="n-risk"><rect x="492" y="40" width="150" height="56" rx="6"/><text x="567" y="64" text-anchor="middle">Risk API</text><text class="sub" x="567" y="81" text-anchor="middle">rules held in memory</text></g>
+          <g class="node" id="n-model"><rect x="728" y="40" width="150" height="56" rx="6"/><text x="803" y="64" text-anchor="middle">Model server</text><text class="sub" x="803" y="81" text-anchor="middle">score in ~10 ms</text></g>
+          <g class="node store" id="n-redis"><rect x="492" y="170" width="150" height="56" rx="6"/><text x="567" y="194" text-anchor="middle">Redis</text><text class="sub" x="567" y="211" text-anchor="middle">velocity, profiles</text></g>
+          <g class="node store" id="n-rules"><rect x="728" y="170" width="150" height="56" rx="6"/><text x="803" y="194" text-anchor="middle">Rules store</text><text class="sub" x="803" y="211" text-anchor="middle">versioned releases</text></g>
+          <g class="node ext" id="n-fb"><rect x="20" y="318" width="150" height="56" rx="6"/><text x="95" y="342" text-anchor="middle">Disputes</text><text class="sub" x="95" y="359" text-anchor="middle">chargebacks, complaints</text></g>
+          <g class="node store" id="n-stream"><rect x="256" y="318" width="150" height="56" rx="6"/><text x="331" y="342" text-anchor="middle">Event stream</text><text class="sub" x="331" y="359" text-anchor="middle">decisions, labels</text></g>
+          <g class="node" id="n-async"><rect x="492" y="318" width="150" height="56" rx="6"/><text x="567" y="342" text-anchor="middle">Async checks</text><text class="sub" x="567" y="359" text-anchor="middle">slow checks, labels</text></g>
+          <g class="node" id="n-cases"><rect x="728" y="318" width="150" height="56" rx="6"/><text x="803" y="342" text-anchor="middle">Analyst console</text><text class="sub" x="803" y="359" text-anchor="middle">case queue, rule editor</text></g>
+
+          <g class="edge" id="e-app-pay"><path d="M170,68 L254,68"/><text x="212" y="60" text-anchor="middle">transfer</text></g>
+          <g class="edge" id="e-pay-risk"><path d="M406,68 L490,68"/><text x="449" y="60" text-anchor="middle">100 ms max</text></g>
+          <g class="edge" id="e-risk-model"><path d="M642,68 L726,68"/><text x="685" y="60" text-anchor="middle">features</text></g>
+          <g class="edge" id="e-risk-redis"><path d="M567,96 L567,168"/><text x="575" y="136">counters</text></g>
+          <g class="edge async" id="e-rules-risk"><path d="M745,170 L644,98"/><text x="700" y="128">rule release</text></g>
+          <g class="edge async" id="e-risk-stream"><path d="M500,96 L400,316"/><text x="466" y="150" text-anchor="end">decision log</text></g>
+          <g class="edge async" id="e-fb-stream"><path d="M170,346 L254,346"/><text x="212" y="338" text-anchor="middle">labels</text></g>
+          <g class="edge async" id="e-stream-async"><path d="M406,346 L490,346"/><text x="449" y="338" text-anchor="middle">consume</text></g>
+          <g class="edge" id="e-async-cases"><path d="M642,346 L726,346"/><text x="685" y="338" text-anchor="middle">open case</text></g>
+          <g class="edge" id="e-async-redis"><path d="M567,318 L567,228"/><text x="575" y="270">profile updates</text></g>
+          <g class="edge" id="e-cases-rules"><path d="M803,318 L803,228"/><text x="811" y="270">new rule</text></g>
+        </svg>
+      </div>
+      <figcaption>Top zone: the synchronous path that must answer within 100 ms. Bottom zone: work that runs after the decision, from seconds to weeks later. Dashed arrows are events.</figcaption>
+    </figure>
+    <div class="stepper" aria-live="polite">
+      <div class="bar">
+        <button id="s-reset" type="button">Overview</button>
+        <button id="s-back" type="button">Back</button>
+        <button id="s-next" type="button" class="primary">Next</button>
+        <span class="count" id="s-count"></span>
+      </div>
+      <h3 id="s-title"></h3>
+      <ul id="s-body"></ul>
+    </div>
+  </section>
+
+  <section id="deep">
+    <h2><span class="no">05</span>Deep dives</h2>
+    <p>The parts an interviewer pushes on. Each one: the concrete failure, then the fix, then what the fix costs.</p>
+
+    <div class="card">
+      <h3>The risk service is slow, and all payments stop</h3>
+      <p class="label">What goes wrong</p>
+      <ul>
+        <li>Normal day: the risk API answers in <span class="num">40 ms</span> at the 99th percentile.</li>
+        <li>19:00 on a salary day: a Redis node fails and its replica (a copy) takes over; for <span class="num">3 s</span> every Redis call hangs.</li>
+        <li>The payment service waits up to <span class="num">3 s</span> per call. At <span class="num">1,500</span> payments per second, <span class="num">4,500</span> payments wait at once, its worker threads run out, and every payment fails, including <span class="num">50,000</span> so'm bill payments.</li>
+      </ul>
+      <p class="label">Fix</p>
+      <ul>
+        <li>A hard <span class="num">100 ms</span> timeout in the payment service, and a <span class="num">15 ms</span> timeout on every call the risk service makes.</li>
+        <li>A missing feature gets a default value and the reason <code>feature_missing</code>; rules that need it do not fire.</li>
+        <li>A circuit breaker in the payment service: after 20 timeouts in 5 seconds it stops calling the risk service for 10 seconds and uses the fallback table directly.</li>
+        <li>The fallback table, decided in advance per amount:</li>
+      </ul>
+      <div class="tbl"><table>
+        <thead><tr><th>Amount</th><th>When the check does not answer</th></tr></thead>
+        <tbody>
+          <tr><td class="n">below 1,000,000 so'm</td><td>Allow, and score it later from the stream. This is fail-open: when the check fails, the payment goes through.</td></tr>
+          <tr><td class="n">1,000,000 to 10,000,000</td><td>Challenge with confirmation in the app.</td></tr>
+          <tr><td class="n">above 10,000,000 so'm</td><td>Hold up to 5 minutes and retry the check; if there is still no answer, block with "try again later". This is fail-closed: when the check fails, the payment does not go through.</td></tr>
+        </tbody>
+      </table></div>
+      <div class="tbl"><table>
+        <thead><tr><th>Part of the 100 ms</th><th>Budget at the 99th percentile</th></tr></thead>
+        <tbody>
+          <tr><td>Network, payment service to risk API and back</td><td class="n">10 ms</td></tr>
+          <tr><td>Redis: all counters and the profile in one pipelined round trip</td><td class="n">15 ms</td></tr>
+          <tr><td>Model server</td><td class="n">15 ms</td></tr>
+          <tr><td>Rules, evaluated in memory</td><td class="n">5 ms</td></tr>
+          <tr><td>Writing the decision log (after the answer is sent)</td><td class="n">0 ms</td></tr>
+          <tr><td>Spare</td><td class="n">55 ms</td></tr>
+        </tbody>
+      </table></div>
+      <p>Pipelining sends all Redis commands in one network round trip and reads all the answers together.</p>
+      <p class="label">What it costs</p>
+      <ul>
+        <li>During an outage, small fraudulent payments go through. The loss is limited by the 1,000,000 so'm line and by the later scoring, which opens a case at once.</li>
+        <li>Large payments get extra friction during outages.</li>
+        <li>The fallback table lives in the payment service and has to be updated whenever fraud policy changes.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>Velocity counters miss a burst that crosses a boundary</h3>
+      <p class="label">What goes wrong</p>
+      <ul>
+        <li>Rule: "more than 5 transfers from one card in 10 minutes".</li>
+        <li>Counters kept in fixed 10-minute buckets: 11:50 to 12:00, then 12:00 to 12:10.</li>
+        <li>The attacker sends 4 transfers between 11:56 and 11:59, then 2 more at 12:00:30 and 12:01.</li>
+        <li>Each bucket sees at most 4. The rule never fires, yet 6 transfers left the card in 5 minutes.</li>
+      </ul>
+      <figure>
+        <div class="diagram">
+          <svg viewBox="0 20 900 170" role="img" aria-label="Six transfers between 11:56 and 12:01. Fixed buckets count 4 and 2; a sliding window ending at 12:01 counts 6.">
+            <text class="zone-label" x="12" y="52">FIXED BUCKETS</text>
+            <text class="zone-label" x="12" y="104">TRANSFERS</text>
+            <text class="zone-label" x="12" y="167">SLIDING WINDOW</text>
+
+            <rect x="150" y="32" width="360" height="32" rx="4" style="fill: var(--store); stroke: var(--rule)"/>
+            <text x="330" y="53" text-anchor="middle">11:50 to 12:00: 4 transfers</text>
+            <rect x="510" y="32" width="360" height="32" rx="4" style="fill: var(--store); stroke: var(--rule)"/>
+            <text x="690" y="53" text-anchor="middle">12:00 to 12:10: 2 transfers</text>
+
+            <text x="546" y="82" text-anchor="middle" style="font-size: 11.5px; fill: var(--muted)">now, 12:01</text>
+            <path d="M150,100 L870,100" style="fill: none; stroke: currentColor; stroke-width: 1.2"/>
+            <path d="M150,95 L150,105 M330,95 L330,105 M510,95 L510,105 M690,95 L690,105 M870,95 L870,105" style="fill: none; stroke: currentColor; stroke-width: 1.2"/>
+            <circle cx="366" cy="100" r="6" style="fill: var(--accent)"/>
+            <circle cx="402" cy="100" r="6" style="fill: var(--accent)"/>
+            <circle cx="438" cy="100" r="6" style="fill: var(--accent)"/>
+            <circle cx="474" cy="100" r="6" style="fill: var(--accent)"/>
+            <circle cx="528" cy="100" r="6" style="fill: var(--accent)"/>
+            <circle cx="546" cy="100" r="6" style="fill: var(--accent)"/>
+            <text x="150" y="122" text-anchor="middle" style="font-size: 11.5px; fill: var(--muted)">11:50</text>
+            <text x="330" y="122" text-anchor="middle" style="font-size: 11.5px; fill: var(--muted)">11:55</text>
+            <text x="510" y="122" text-anchor="middle" style="font-size: 11.5px; fill: var(--muted)">12:00</text>
+            <text x="690" y="122" text-anchor="middle" style="font-size: 11.5px; fill: var(--muted)">12:05</text>
+            <text x="870" y="122" text-anchor="middle" style="font-size: 11.5px; fill: var(--muted)">12:10</text>
+
+            <rect x="186" y="146" width="360" height="32" rx="4" style="fill: var(--accent-soft); stroke: var(--accent)"/>
+            <text x="366" y="167" text-anchor="middle">11:51 to 12:01: 6 transfers</text>
+            <text x="560" y="167" style="fill: var(--accent)">more than 5, so the rule fires</text>
+          </svg>
+        </div>
+        <figcaption>The same six transfers. Fixed buckets split them 4 and 2. A window that always covers the last 10 minutes counts all 6.</figcaption>
+      </figure>
+      <p class="label">Fix</p>
+      <p>A sliding window: one sorted set per key, where each member is a payment and its score is the payment time. For each payment, one pipelined round trip runs these commands for the card, device, recipient and user keys:</p>
+<pre>ZADD             vel:card:card_88  now_ms  pay_7731:500000000   <span class="c"># add this payment</span>
+ZREMRANGEBYSCORE vel:card:card_88  0  now_ms-86400000           <span class="c"># drop entries older than 24 h</span>
+ZRANGEBYSCORE    vel:card:card_88  now_ms-600000  now_ms        <span class="c"># last 10 minutes: count and sum</span>
+ZCARD            vel:card:card_88                               <span class="c"># last 24 hours: count</span>
+EXPIRE           vel:card:card_88  90000                        <span class="c"># delete the key 25 h after the last payment</span></pre>
+      <ul>
+        <li>The member contains the payment id, so a retry of the same payment does not count twice.</li>
+        <li>The amount sits in the member, and the service adds the amounts up when it reads. Keys are small: a typical card has fewer than 20 entries a day.</li>
+        <li>Count attempts, not only successful payments: 5 declined tries in 2 minutes are a signal too.</li>
+        <li>The recipient key sees the other side: 14 different cards sending to one Humo card <code>9860 **** 5521</code> within an hour suggests a mule account, an account that receives stolen money and passes it on.</li>
+        <li>Known merchants, such as utility companies and mobile operators, have no recipient counter; they receive thousands of payments an hour.</li>
+      </ul>
+      <p class="label">What it costs</p>
+      <ul>
+        <li>About <span class="num">3 GB</span> of memory, where fixed buckets would need less.</li>
+        <li>Entries are written before the payment finishes, so counts include payments that later fail. For fraud checks that is acceptable.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>A new rule blocks thousands of honest customers</h3>
+      <p class="label">What goes wrong</p>
+      <ul>
+        <li>Friday 18:00: an analyst adds "block if the amount is at least 5,000,000 so'm and the recipient is new", straight into production.</li>
+        <li>By 19:00 it has blocked <span class="num">2,300</span> transfers: rent, car deposits, money for family. <span class="num">4</span> were fraud.</li>
+        <li><span class="num">2,296</span> honest customers are blocked, and about <span class="num">900</span> of them call support that evening.</li>
+      </ul>
+      <p class="label">Fix</p>
+      <p>A rule is a JSON document, not code:</p>
+<pre>{"rule_id": "r_88", "version": 3, "action": "challenge",
+ "when": {"all": [
+   {"feature": "device_age_hours", "op": "&lt;",  "value": 24},
+   {"feature": "recipient_is_new", "op": "==", "value": true},
+   {"feature": "amount_tiyin",     "op": "&gt;=", "value": 200000000}]}}</pre>
+      <ul>
+        <li>The editor accepts only known features, known operators and an action from a fixed list.</li>
+        <li>Backtest: run the rule over 30 days of the decision log, using the features exactly as they were stored at decision time. Result: it would hit <span class="num">12,450</span> payments, <span class="num">310</span> of them known fraud.</li>
+        <li>Shadow mode: the rule runs on real payments and records what it would have done in <code>shadow_rules</code>, without changing the decision. Run it for 3 to 7 days and compare its hits with the labels.</li>
+        <li>A second analyst approves. Publishing creates release <span class="num">413</span>, a complete list of rule versions. Each risk API instance gets a push event, loads the release, checks it, and replaces its in-memory rules in one step. An instance that missed the push compares release numbers every 30 seconds.</li>
+        <li>Rollback means publishing release <span class="num">412</span> again. It takes seconds.</li>
+        <li>For an attack in progress, a senior analyst may skip shadow mode, but only with the action <code>challenge</code>, and the rule switches itself off after 24 hours unless someone reviews it.</li>
+        <li>The model score is one more feature. Rules give fast control that is easy to explain; the model catches patterns nobody wrote a rule for. The final answer is the strongest action among the rules that fired: block, then challenge, then allow.</li>
+      </ul>
+      <p class="label">What it costs</p>
+      <ul>
+        <li>A normal rule takes days, not minutes, to become active.</li>
+        <li>The decision log must keep features for backtests: about 20 GB a day.</li>
+        <li>Analysts can only combine existing features. A new feature still needs a deploy.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>A SIM swap: the attacker receives the customer's SMS codes</h3>
+      <p class="label">What happens</p>
+      <ul>
+        <li>01:40: the attacker gets a new SIM card for the customer's number <code>+998 90 *** ** 67</code>, for example by deceiving a shop employee.</li>
+        <li>01:52: installs the bank app on a new phone and logs in with the SMS code, which now arrives on the attacker's SIM. Sets a new PIN.</li>
+        <li>02:10: adds the Humo card <code>9860 **** 5521</code> as a recipient. The customer has never sent money to it.</li>
+        <li>02:14: sends <span class="num">5,000,000</span> so'm. The customer's transfers are usually below <span class="num">600,000</span> so'm and never at night.</li>
+      </ul>
+      <p class="label">What the features say</p>
+      <ul>
+        <li><code>device_age_hours</code> is 0.4, <code>login_method</code> is <code>sms_new_device</code>, <code>recipient_is_new</code> is true, <code>hour_unusual</code> is true, <code>amount_vs_p95</code> is 8.3, and the model score is 0.91.</li>
+      </ul>
+      <p class="label">Fix</p>
+      <ul>
+        <li>Challenge, but not with an SMS code: the attacker holds the SIM. Use the face check against the photo from account opening, or a confirmation in the app on the old, trusted phone.</li>
+        <li>New-phone limit: for 24 hours after a login on a new device, transfers to new recipients are capped at <span class="num">1,000,000</span> so'm a day (assumption).</li>
+        <li>If the attacker splits the money into 10 transfers of <span class="num">500,000</span>, <code>device_tx_10m</code> and <code>recipient_senders_1h</code> catch it.</li>
+        <li>If the mobile operator offers banks a "SIM changed recently" signal, add it as one more feature.</li>
+        <li>After the decision, async checks find that device <code>dev_a71</code> logged into 3 other accounts this week. They open one case for all 4 accounts and stop outgoing transfers from that device.</li>
+        <li>The analyst reaches the customer through a channel the attacker does not control: the old trusted phone or a branch visit. A call to the +998 number would reach the attacker.</li>
+      </ul>
+      <p class="label">What it costs</p>
+      <ul>
+        <li>Honest customers who buy a new phone also meet the 24-hour limit. The app must say so plainly: "New phone: transfers to new recipients are limited to 1,000,000 so'm for 24 hours."</li>
+        <li>Face checks cost money per check and fail for some honest customers, so they are kept for high-risk cases.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>False positives cost money too, and labels arrive late</h3>
+      <p class="label">What goes wrong</p>
+      <ul>
+        <li>A false positive is a genuine payment that the system challenges or blocks.</li>
+        <li>10 million payments a day; 1,000 of them are fraud (assumption).</li>
+        <li>Rule A challenges 1% of payments, <span class="num">100,000</span> a day, and catches <span class="num">800</span> frauds. <span class="num">99,200</span> honest customers get an extra step; if 5% give up, <span class="num">4,960</span> genuine payments are lost every day.</li>
+        <li>Set Rule A to block instead: <span class="num">99,200</span> honest customers blocked a day. If 10% call support for 5 minutes, that is <span class="num">9,920</span> calls, about <span class="num">827</span> hours, roughly 100 support agents.</li>
+        <li>Precision, the share of flagged payments that really are fraud, is <span class="num">800 ÷ 100,000 = 0.8%</span>. Recall, the share of all fraud the rule catches, is <span class="num">800 ÷ 1,000 = 80%</span>.</li>
+      </ul>
+      <p class="label">Fix</p>
+      <ul>
+        <li>Challenge for medium risk; block only with rules whose precision is high (assume above 30%).</li>
+        <li>Every week, report per rule: hits, confirmed fraud, confirmed genuine, and the share of challenges passed.</li>
+        <li>Collect labels from every source, knowing each one's delay: challenge result in seconds (a weak signal), analyst decision in hours, customer complaint in hours to days, chargeback in weeks to months.</li>
+        <li>Labels enter the stream and the <code>labels</code> table. Each night they are joined with the decision log. The model is retrained each month on payments older than 60 days, so most of their labels have arrived.</li>
+        <li>A confirmed fraud updates Redis at once: the recipient card hash goes on a watch list, and the next transfer to it is challenged.</li>
+        <li>A confirmed false block adds the recipient to that user's trusted list.</li>
+      </ul>
+      <p class="label">What it costs</p>
+      <ul>
+        <li>Labels are late and sometimes wrong: some customers report their own payments as fraud.</li>
+        <li>Training data is always weeks behind the newest attacks; rules cover those weeks.</li>
+      </ul>
+    </div>
+
+    <p class="trap"><b>Common mistake:</b> saying "the fraud service is highly available" and stopping there, with no answer for what the payment service does at millisecond 101.</p>
+  </section>
+
+  <section id="trade">
+    <h2><span class="no">06</span>Trade-offs</h2>
+    <div class="tbl"><table>
+      <thead><tr><th>Decision</th><th>Chosen</th><th>Alternative</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td>Where the check runs</td><td>Synchronous call before money moves, 100 ms timeout</td><td>Score after the payment</td><td>Card-to-card transfers are instant; once the money leaves, it is hard to get back.</td></tr>
+        <tr><td>When the check fails</td><td>Fallback per amount: allow small, challenge medium, hold large</td><td>Always allow, or always block</td><td>Losses stay limited to small payments, and payments never stop completely.</td></tr>
+        <tr><td>Velocity window</td><td>Sorted set per key, an exact sliding window</td><td>Fixed time buckets</td><td>Buckets miss bursts that cross a boundary; 3 GB of memory is affordable.</td></tr>
+        <tr><td>Rules</td><td>JSON rules in a store, versioned releases, loaded into memory</td><td>Rules written in code</td><td>Analysts change rules without a deploy, and rollback is a release number.</td></tr>
+        <tr><td>New rules</td><td>Backtest, then shadow mode, then approval</td><td>Straight to active</td><td>Wrong blocks are measured before any customer is affected.</td></tr>
+        <tr><td>Model</td><td>Separate model server with a 15 ms budget</td><td>Model inside the risk API</td><td>The model team ships new versions on its own schedule; it costs one network round trip of about 2 ms.</td></tr>
+        <tr><td>Slow checks and logging</td><td>Event stream and asynchronous consumers</td><td>Everything inside the 100 ms call</td><td>Device graph lookups and case creation take seconds; they must not delay payments.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="follow">
+    <h2><span class="no">07</span>Follow-up questions</h2>
+    <div class="qa">
+      <details><summary>"Redis is down. What does the risk API do?"</summary><div>
+        <p>Velocity and profile features are missing. They get default values and the reason <code>feature_missing</code>.</p>
+        <p>Rules that need them do not fire. The model still runs on what it has.</p>
+        <p>If more than half the features are missing, the risk API returns the same answer as the amount fallback table.</p>
+        <p>Redis runs with replicas and automatic failover, and no call to it waits more than 15 ms.</p>
+      </div></details>
+      <details><summary>"The same payment is retried after a network error. Is it counted twice?"</summary><div>
+        <p>No. The idempotency key <code>pay_7731</code> returns the stored decision.</p>
+        <p>The sorted set member contains the payment id, so adding it again changes nothing.</p>
+      </div></details>
+      <details><summary>"How does an attacker get around the velocity rules?"</summary><div>
+        <p>By spreading the work over many cards, devices and recipients and staying under every threshold.</p>
+        <p>Answers: recipient-side counters (many senders to one card), devices seen on several accounts, and the model, which looks at combinations of features no single rule checks.</p>
+      </div></details>
+      <details><summary>"How do you know the model still works next month?"</summary><div>
+        <p>Watch the daily share of challenges and blocks and the spread of scores. Alert if either moves by more than 20% from the previous week.</p>
+        <p>Measure precision and recall on labelled payments once their labels have arrived.</p>
+        <p>A new model version runs in shadow mode like a rule, then takes a small share of traffic before it takes all of it.</p>
+      </div></details>
+      <details><summary>"A customer says their transfer was blocked by mistake. What happens?"</summary><div>
+        <p>Support sees the decision with its reasons, release and model version.</p>
+        <p>After confirming the customer's identity, support can release the payment.</p>
+        <p>The payment gets the label "genuine", and the recipient becomes trusted for this user.</p>
+      </div></details>
+      <details><summary>"How do you explain a decision in a dispute a year later?"</summary><div>
+        <p>The decision log holds the features as they were at that moment, the release id and the model version.</p>
+        <p>Old releases and old models are kept, so the decision can be run again and gives the same result.</p>
+      </div></details>
+      <details><summary>"Why not use only the model and drop the rules?"</summary><div>
+        <p>Rules respond to a new attack on the same day and are easy to explain to a customer or a regulator.</p>
+        <p>The model needs labelled data and retraining, which take weeks.</p>
+        <p>Together: rules for known patterns and bank policy, the model for everything else.</p>
+      </div></details>
+    </div>
+  </section>
+
+  <section id="listen">
+    <h2><span class="no">08</span>What the interviewer listens for</h2>
+    <ul class="check">
+      <li>A latency budget split by part, with a timeout set in the caller, not just "it is fast".</li>
+      <li>Fail-open or fail-closed chosen per amount, with the cost of each stated.</li>
+      <li>Sliding-window counters keyed by card, device and recipient, idempotent per payment.</li>
+      <li>Slow checks and case creation kept off the synchronous path, on a stream.</li>
+      <li>Rules stored as versioned data, with backtest, shadow mode, approval and rollback.</li>
+      <li>False positives discussed with numbers, and challenge used as the middle option.</li>
+      <li>Knowing that an SMS code does not protect against a SIM swap, and picking the challenge by the risk reason.</li>
+      <li>Features logged with each decision, so backtests and disputes see what the system saw.</li>
+    </ul>
+  </section>
+
+  <footer>Numbers on this page are assumptions for the interview, not figures from any company.</footer>
+</div>
+
+<script>
+(() => {
+  // Each step: a title, short lines of text, and the node/edge ids to light up.
+  const STEPS = [
+    { title: "The customer sends a transfer", ids: ["n-app", "e-app-pay", "n-pay"],
+      lines: ["02:14: <span class=\"num\">5,000,000</span> so'm from Uzcard <code>8600 **** 1234</code> to Humo <code>9860 **** 5521</code>.",
+              "The payment service must get a decision before any money moves."] },
+    { title: "The payment service asks for a decision", ids: ["n-pay", "e-pay-risk", "n-risk"],
+      lines: ["It calls the risk API with a hard timeout of <span class=\"num\">100 ms</span> and the payment id as the idempotency key.",
+              "The risk API already holds rules release <span class=\"num\">412</span> in memory, so no database read is needed for rules."] },
+    { title: "Features from Redis in one round trip", ids: ["n-risk", "e-risk-redis", "n-redis"],
+      lines: ["Velocity counters: 1 transfer from this card in 10 minutes, but the device is <span class=\"num\">22</span> minutes old.",
+              "Profile: usual amount below <span class=\"num\">600,000</span> so'm, never at night, recipient never seen. Budget <span class=\"num\">15 ms</span>."] },
+    { title: "Model score and rules", ids: ["n-risk", "e-risk-model", "n-model"],
+      lines: ["The model server returns <span class=\"num\">0.91</span> in about <span class=\"num\">10 ms</span>.",
+              "Rule <code>r_88</code> fires: new device, new recipient, amount at least <span class=\"num\">2,000,000</span>. Action: challenge."] },
+    { title: "The answer: challenge, but not by SMS", ids: ["n-risk", "e-pay-risk", "n-pay", "e-app-pay", "n-app"],
+      lines: ["Decision in <span class=\"num\">38 ms</span>: challenge with a face check. An SMS code would go to the attacker, who logged in by SMS on a new phone.",
+              "The attacker cannot pass the face check, and the transfer is cancelled."] },
+    { title: "The decision goes to the stream", ids: ["n-risk", "e-risk-stream", "n-stream", "e-stream-async", "n-async"],
+      lines: ["After answering, the risk API writes the decision with all features, the release and the model version.",
+              "Async checks run without a time limit: device <code>dev_a71</code> also logged into 3 other accounts this week."] },
+    { title: "A case for an analyst", ids: ["n-async", "e-async-cases", "n-cases", "e-async-redis", "n-redis"],
+      lines: ["One case for all 4 accounts, high priority. Outgoing transfers from the device are stopped.",
+              "The device goes on a watch list in Redis, so the next payment from it sees the flag."] },
+    { title: "The analyst adds a rule in shadow mode", ids: ["n-cases", "e-cases-rules", "n-rules", "e-rules-risk", "n-risk"],
+      lines: ["New rule: one device on more than 2 accounts in 7 days. It goes out in release <span class=\"num\">413</span> in shadow mode: it records what it would do but changes no decision.",
+              "After 7 days of shadow results and a second analyst's approval, it becomes active."] },
+    { title: "Failure: the risk API does not answer", ids: ["n-pay", "e-pay-risk", "n-risk"],
+      lines: ["No answer within <span class=\"num\">100 ms</span>. The payment service uses its fallback table.",
+              "Below <span class=\"num\">1,000,000</span> so'm: allow (fail-open) and score later. Up to <span class=\"num\">10,000,000</span>: challenge in the app. Above: hold, then block (fail-closed)."] },
+    { title: "Feedback: a complaint becomes a label", ids: ["n-fb", "e-fb-stream", "n-stream", "e-stream-async", "n-async", "e-async-redis", "n-redis"],
+      lines: ["Three days later another customer reports a transfer to <code>9860 **** 5521</code> as fraud.",
+              "The label is stored for rule statistics and next month's training, and the recipient card goes on the watch list at once."] },
+  ];
+
+  const $ = id => document.getElementById(id);
+  const fig = $("diagram");
+  let step = 0; // 0 = overview, everything visible
+
+  function render() {
+    fig.classList.toggle("stepping", step > 0);
+    fig.querySelectorAll(".on").forEach(el => el.classList.remove("on"));
+    if (step === 0) {
+      $("s-title").textContent = "Overview";
+      $("s-body").innerHTML = "<li>All parts at once. Press <b>Next</b> to follow one request.</li>";
+    } else {
+      const s = STEPS[step - 1];
+      s.ids.forEach(id => { const el = document.getElementById(id); if (el) el.classList.add("on"); });
+      $("s-title").textContent = s.title;
+      $("s-body").innerHTML = s.lines.map(l => `<li>${l}</li>`).join("");
+    }
+    $("s-count").textContent = `Step ${step} of ${STEPS.length}`;
+    $("s-back").disabled = step === 0;
+    $("s-reset").disabled = step === 0;
+    $("s-next").disabled = step === STEPS.length;
+  }
+  const go = to => { step = Math.max(0, Math.min(STEPS.length, to)); render(); };
+  $("s-next").addEventListener("click", () => go(step + 1));
+  $("s-back").addEventListener("click", () => go(step - 1));
+  $("s-reset").addEventListener("click", () => go(0));
+  document.addEventListener("keydown", e => {
+    if (e.target.closest("input, select, textarea, summary")) return;
+    if (e.key === "ArrowRight") go(step + 1);
+    if (e.key === "ArrowLeft") go(step - 1);
+  });
+  render();
+})();
+</script>

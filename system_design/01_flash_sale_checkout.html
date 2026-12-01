@@ -1,0 +1,628 @@
+<title>Flash Sale Checkout</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@600;700&family=Source+Sans+3:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+  /* Layout: a design doc read top to bottom in interview order; one architecture figure with a step-through of the main request path is the centrepiece. */
+  :root {
+    --bg: #F3F5F7;
+    --panel: #FFFFFF;
+    --ink: #15202B;
+    --muted: #5B6875;
+    --rule: #D8DEE4;
+    --node: #FFFFFF;
+    --store: #E8F0F6;
+    --accent: #0F6E8C;
+    --accent-soft: #DDEFF5;
+    --warn: #A35409;
+    --warn-soft: #FBEBD9;
+    --bad: #B4232C;
+    --good: #1F7A4D;
+    --display: "Schibsted Grotesk", "Avenir Next", system-ui, sans-serif;
+    --body: "Source Sans 3", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0F1418; --panel: #161D23; --ink: #E2E8EE; --muted: #93A1AE; --rule: #27313A;
+      --node: #1B242C; --store: #1A2A36; --accent: #4FB3D4; --accent-soft: #163543;
+      --warn: #F0A44B; --warn-soft: #3A2A16; --bad: #F07178; --good: #5FCB9F;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0F1418; --panel: #161D23; --ink: #E2E8EE; --muted: #93A1AE; --rule: #27313A;
+    --node: #1B242C; --store: #1A2A36; --accent: #4FB3D4; --accent-soft: #163543;
+    --warn: #F0A44B; --warn-soft: #3A2A16; --bad: #F07178; --good: #5FCB9F;
+    color-scheme: dark;
+  }
+
+  body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 17px; line-height: 1.6; }
+  .wrap {
+    max-width: 980px; margin: 0 auto;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 36px 80px;
+    display: grid; gap: 40px;
+  }
+  header { display: grid; gap: 12px; }
+  .eyebrow { margin: 0; font: 600 12px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  h1 { margin: 0; font: 700 clamp(30px, 5vw, 46px)/1.08 var(--display); text-wrap: balance; }
+  h2 { margin: 0; font: 700 24px/1.2 var(--display); text-wrap: balance; display: flex; gap: 12px; align-items: baseline; }
+  h2 .no { font: 600 13px var(--mono); color: var(--accent); }
+  h3 { margin: 0; font: 600 18px/1.3 var(--display); }
+  p { margin: 0; }
+  code, .num { font-family: var(--mono); font-size: .88em; font-variant-numeric: tabular-nums slashed-zero; }
+  a { color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .ask { margin: 0; padding: 14px 18px; background: var(--panel); border: 1px solid var(--rule); border-left: 4px solid var(--accent); border-radius: 0 8px 8px 0; font-size: 19px; max-width: 70ch; }
+  .ask b { font-weight: 600; }
+  .fits { color: var(--muted); max-width: 70ch; }
+
+  /* interview clock: the order and the minutes are real information */
+  .clock { display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); gap: 4px; }
+  .clock a { display: grid; gap: 2px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; text-decoration: none; color: var(--ink); min-width: 0; }
+  .clock .min { font: 600 12px var(--mono); color: var(--accent); }
+  .clock .lbl { font-size: 14px; line-height: 1.25; }
+  @media (max-width: 640px) { .clock { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+  section { display: grid; gap: 16px; scroll-margin-top: 16px; }
+  section > p, section > ul, section > ol, .prose { max-width: 72ch; }
+  ul, ol { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
+
+  .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  @media (max-width: 720px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+  .card { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 16px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+  .card h3 { font-size: 16px; }
+  .label { font: 600 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+
+  .tbl { overflow-x: auto; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; min-width: 560px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  th { font: 600 12px var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); background: var(--bg); }
+  td.n { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  pre { margin: 0; padding: 14px 16px; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; overflow-x: auto; font: 14px/1.55 var(--mono); }
+  pre .c { color: var(--muted); }
+
+  .note { padding: 12px 14px; border-radius: 8px; background: var(--accent-soft); max-width: 72ch; }
+  .trap { padding: 12px 14px; border-radius: 8px; background: var(--warn-soft); max-width: 72ch; }
+  .trap b { color: var(--warn); }
+
+  /* architecture figure + stepper */
+  figure { margin: 0; display: grid; gap: 10px; }
+  .diagram { overflow-x: auto; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 12px; }
+  .diagram svg { display: block; width: 100%; min-width: 760px; height: auto; color: var(--ink); }
+  figcaption { font-size: 15px; color: var(--muted); max-width: 72ch; }
+  svg text { font-family: var(--body); font-size: 13px; fill: currentColor; }
+  svg .node rect { fill: var(--node); stroke: currentColor; stroke-width: 1.2; }
+  svg .node.store rect { fill: var(--store); }
+  svg .node.ext rect { stroke-dasharray: 5 4; }
+  svg .node .sub { font-size: 11px; fill: var(--muted); }
+  svg .edge path { fill: none; stroke: currentColor; stroke-width: 1.3; marker-end: url(#arr); }
+  svg .edge text { font-size: 11.5px; fill: var(--muted); }
+  svg .edge.async path { stroke-dasharray: 6 4; }
+  svg .zone { fill: none; stroke: var(--rule); stroke-width: 1; stroke-dasharray: 3 3; }
+  svg .zone-label { font: 600 11px var(--mono); fill: var(--muted); letter-spacing: .05em; }
+  svg #arr path { fill: currentColor; }
+  svg #arr-on path { fill: var(--accent); }
+  .stepping svg .node, .stepping svg .edge { opacity: .25; transition: opacity .2s; }
+  .stepping svg .on { opacity: 1; }
+  svg .node.on rect { stroke: var(--accent); stroke-width: 2.4; }
+  svg .edge.on path { stroke: var(--accent); stroke-width: 2.2; marker-end: url(#arr-on); }
+  svg .edge.on text { fill: var(--accent); font-weight: 600; }
+  @media (prefers-reduced-motion: reduce) { .stepping svg .node, .stepping svg .edge { transition: none; } }
+
+  .stepper { display: grid; gap: 10px; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 14px 16px; }
+  .stepper .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .stepper .count { font: 13px var(--mono); color: var(--muted); }
+  .stepper h3 { font-size: 17px; }
+  .stepper ul { max-width: 72ch; }
+  button {
+    font: 600 14px var(--body); color: var(--ink); background: var(--panel);
+    border: 1px solid var(--rule); border-radius: 6px; padding: 7px 14px; cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--panel); }
+
+  details { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 16px; }
+  details > summary { cursor: pointer; font-weight: 600; }
+  details[open] > summary { margin-bottom: 8px; }
+  details > div { display: grid; gap: 8px; max-width: 72ch; }
+  .qa { display: grid; gap: 8px; }
+
+  .check { list-style: none; padding: 0; }
+  .check li { padding-left: 26px; position: relative; }
+  .check li::before { content: ""; position: absolute; left: 2px; top: .45em; width: 12px; height: 7px; border-left: 2px solid var(--good); border-bottom: 2px solid var(--good); transform: rotate(-45deg); }
+
+  footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--rule); padding-top: 16px; }
+</style>
+
+<div class="wrap">
+  <header>
+    <p class="eyebrow">System design · 01 of 10</p>
+    <h1>Design checkout for a flash sale</h1>
+    <p class="ask"><b>The interviewer says:</b> "Design checkout and stock reservation for a marketplace flash sale. <span class="num">5,000</span> units of a phone go on sale at <span class="num">10:00</span> and hundreds of thousands of people press Buy at once. We must never sell more than we have."</p>
+    <p class="fits">Marketplaces that run timed sales on popular phones, such as Uzum Market, have to handle this kind of traffic spike.</p>
+  </header>
+
+  <!-- Interview clock: links to the sections below, minutes for a 45-minute round. Keep 5 entries. -->
+  <nav class="clock" aria-label="How to spend 45 minutes" style="--n:5">
+    <a href="#req"><span class="min">5 min</span><span class="lbl">Requirements</span></a>
+    <a href="#est"><span class="min">4 min</span><span class="lbl">Estimates</span></a>
+    <a href="#api"><span class="min">8 min</span><span class="lbl">API and data</span></a>
+    <a href="#arch"><span class="min">10 min</span><span class="lbl">Architecture</span></a>
+    <a href="#deep"><span class="min">18 min</span><span class="lbl">Deep dives</span></a>
+  </nav>
+
+  <section id="req">
+    <h2><span class="no">01</span>Requirements</h2>
+    <p>Ask these before drawing anything. Each answer changes the design.</p>
+    <ul>
+      <li><b>One product in the sale, or many?</b> One phone means one counter that every buyer changes at the same moment. Many products spread the load by themselves.</li>
+      <li><b>How long may a buyer hold a unit before paying?</b> This sets how long unpaid units stay out of the sale. Assume <span class="num">10</span> minutes.</li>
+      <li><b>Is there a limit per customer?</b> Assume one phone per account. The limit needs its own check, and resellers will use many accounts to break it.</li>
+      <li><b>Which payment methods?</b> Uzcard and Humo cards need an SMS code and a callback from the payment provider. Cash on delivery has no callback, so the order is final at once. Installments wait for a credit decision and need a longer hold. Assume cards only.</li>
+      <li><b>Strict first come, first served, or a random order?</b> Strict order rewards bots that press at <code>09:59:59.999</code>. A random order for everyone who arrived early removes that reason to cheat.</li>
+      <li><b>Can units come back after "sold out"?</b> Unpaid holds expire. If those units should go to people still waiting, the queue stays open after the first sell-out.</li>
+    </ul>
+    <div class="cols">
+      <div class="card"><h3>Functional</h3><ul>
+        <li>Show the product page with a countdown and a rough "units left" number.</li>
+        <li>Put buyers in a queue at <span class="num">10:00</span> and let them into checkout in order.</li>
+        <li>Reserve one unit for a buyer for <span class="num">10</span> minutes.</li>
+        <li>Pay for the reserved unit with an Uzcard or Humo card.</li>
+        <li>Return the unit to the sale if the hold expires or the payment fails.</li>
+        <li>One unit per account.</li>
+      </ul></div>
+      <div class="card"><h3>Non-functional</h3><ul>
+        <li>Never sell more than <span class="num">5,000</span>. A correct count matters more than answering every request.</li>
+        <li>Take <span class="num">90,000</span> requests per second for the first <span class="num">10</span> seconds without slowing the rest of the marketplace.</li>
+        <li>Answer a reserve in under <span class="num">300 ms</span> at the 99th percentile for people let in.</li>
+        <li>Charge each buyer at most once. Every charge ends in a phone or a refund.</li>
+        <li>Return an expired unit to the sale within <span class="num">1</span> minute.</li>
+      </ul></div>
+    </div>
+  </section>
+
+  <section id="est">
+    <h2><span class="no">02</span>Estimates</h2>
+    <p>All numbers are assumptions you say out loud. Round them; the point is the order of magnitude.</p>
+    <div class="tbl"><table>
+      <thead><tr><th>Quantity</th><th>Assumption</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><td>People watching at 10:00</td><td><span class="num">300,000</span>, under <span class="num">1%</span> of Uzbekistan's <span class="num">37</span> million people</td><td class="n">300,000</td></tr>
+        <tr><td>Buy presses in the first 10 s</td><td><span class="num">3</span> presses each: double taps and retries</td><td class="n">~90,000 / s</td></tr>
+        <tr><td>Page reloads in the last minute</td><td>Each watcher reloads every <span class="num">5 s</span></td><td class="n">~60,000 / s</td></tr>
+        <tr><td>Queue joins</td><td>Queue opens at <span class="num">09:50</span>, so <span class="num">300,000</span> joins spread over <span class="num">10</span> minutes</td><td class="n">~500 / s</td></tr>
+        <tr><td>People let into checkout</td><td>Chosen rate <span class="num">2,000 / s</span>; <span class="num">80%</span> of them reserve</td><td class="n">5,000 held in ~3 s</td></tr>
+        <tr><td>Buyers told "sold out"</td><td><span class="num">300,000 − 5,000</span></td><td class="n">295,000 (98%)</td></tr>
+        <tr><td>Payments started</td><td><span class="num">5,000</span> over ~<span class="num">2</span> minutes of typing card details and SMS codes</td><td class="n">~42 / s</td></tr>
+        <tr><td>Holds that expire unpaid</td><td><span class="num">20%</span> of holds</td><td class="n">~1,000 units at ~10:10</td></tr>
+        <tr><td>One SQL row, conditional UPDATE</td><td>Row lock held ~<span class="num">1 ms</span> until commit</td><td class="n">~1,000 / s per row</td></tr>
+        <tr><td>One Redis process</td><td>~<span class="num">100,000</span> simple commands / s; one reserve script is ~<span class="num">4</span> commands</td><td class="n">~25,000 / s per process</td></tr>
+      </tbody>
+    </table></div>
+    <p class="note">Storage is tiny: <span class="num">5,000</span> orders fit in about <span class="num">5 MB</span>. The hard part is <span class="num">90,000</span> requests per second that all want to change one number, and that <span class="num">98%</span> of them must hear "no". Make "no" the cheapest answer in the system.</p>
+  </section>
+
+  <section id="api">
+    <h2><span class="no">03</span>API and data model</h2>
+    <p>A <b>waiting room</b> is a queue in front of checkout: each person gets a numbered ticket, and tickets are let through at a fixed rate.</p>
+    <p>An <b>idempotency key</b> is a random id the app creates once per action and sends again with every retry. The server saves the first result under that key and returns it for any repeat, so a double tap or a retry after a timeout does not reserve or charge twice.</p>
+<pre><span class="c"># Join the waiting room (opens 09:50). The same user always gets the same ticket.</span>
+POST /v1/sales/fs_1001/queue
+  →  201 {"ticket": "t.eyJ1Ijo...sig", "ticket_no": 412093117, "status": "waiting"}
+
+<span class="c"># Public queue state. The same for every user, so the CDN caches it for 1 s.</span>
+GET  /v1/sales/fs_1001/queue/state
+  →  200 {"admitted_up_to": 398000000, "units_left_hint": 1240, "sold_out": false}
+
+<span class="c"># Swap an admitted ticket for a checkout token that is valid for 2 minutes.</span>
+POST /v1/sales/fs_1001/queue/admit      {"ticket": "t.eyJ1Ijo...sig"}
+  →  200 {"checkout_token": "ct.eyJzIjo...sig", "expires_in_s": 120}
+  →  403 {"error": "not_admitted_yet"}
+
+<span class="c"># Reserve one unit. A retry with the same Idempotency-Key returns the same hold.</span>
+POST /v1/reservations
+Idempotency-Key: 3f6c0a52-8e1b-4c1e-9a4f-0d2b7c11e5a9
+X-Checkout-Token: ct.eyJzIjo...sig
+  {"sale_id": "fs_1001", "qty": 1}
+  →  201 {"reservation_id": "r_01JD8Q", "expires_at": "2026-11-24T10:10:03+05:00",
+          "price_tiyin": 299900000}
+  →  409 {"error": "sold_out"}
+  →  409 {"error": "limit_one_per_customer"}
+
+<span class="c"># Start the card payment for a hold. Money moves, so an Idempotency-Key again.</span>
+POST /v1/reservations/r_01JD8Q/checkout
+Idempotency-Key: 9b1d77e4-21c3-4f0a-b7d2-5e6a90c3f412
+  {"method": "humo", "card_token": "ctok_51f0"}
+  →  200 {"order_id": 91002317, "payment_id": "pay_7Q2", "status": "awaiting_sms_code"}
+
+<span class="c"># Payment provider callback. Signed. It may come late, twice, or never.</span>
+POST /internal/payments/callback
+  {"provider_txn_id": "TX-55120933", "payment_id": "pay_7Q2",
+   "status": "succeeded", "amount_tiyin": 299900000}
+  →  200 {"ok": true}           <span class="c"># also for a repeat of the same provider_txn_id</span></pre>
+    <p>The sale price is <span class="num">2,999,000</span> UZS, stored as <code>299900000</code> tiyin in a <code>BIGINT</code>. No money column is a float.</p>
+    <div class="tbl"><table>
+      <thead><tr><th>Table</th><th>Columns</th><th>Key / index</th></tr></thead>
+      <tbody>
+        <tr><td><code>sales</code></td><td><code>sale_id, sku_id, price_tiyin, total_units, bucket_count, starts_at, hold_seconds</code></td><td>PK <code>sale_id</code></td></tr>
+        <tr><td><code>sale_stock</code></td><td><code>sale_id, bucket_no, total, available</code></td><td>PK <code>(sale_id, bucket_no)</code>. Only used if stock lives in Postgres; with Redis it holds the starting numbers.</td></tr>
+        <tr><td><code>reservations</code></td><td><code>reservation_id, sale_id, bucket_no, user_id, status (held, paid, expired), expires_at, created_at, updated_at</code></td><td>PK <code>reservation_id</code>; index <code>(status, expires_at)</code> for the sweeper, a background job that finds holds past their expiry; unique <code>(sale_id, user_id) WHERE status IN ('held', 'paid')</code></td></tr>
+        <tr><td><code>orders</code></td><td><code>order_id, reservation_id, user_id, amount_tiyin, status, idempotency_key, created_at</code></td><td>PK <code>order_id</code>; unique <code>reservation_id</code>; unique <code>idempotency_key</code></td></tr>
+        <tr><td><code>payments</code></td><td><code>payment_id, order_id, provider, provider_txn_id, amount_tiyin, status, created_at</code></td><td>PK <code>payment_id</code>; unique <code>provider_txn_id</code></td></tr>
+        <tr><td><code>outbox</code></td><td><code>id, topic, key, payload, created_at, sent_at</code></td><td>PK <code>id</code> (BIGSERIAL); partial index <code>(id) WHERE sent_at IS NULL</code>. An <b>outbox</b> holds events written in the same transaction as the change they describe; a relay process sends them on later.</td></tr>
+        <tr><td>Redis, bucket <code>3</code></td><td><code>stock:{fs_1001:3}</code> integer; <code>holds:{fs_1001:3}</code> hash id → user; <code>hold_exp:{fs_1001:3}</code> sorted set of ids by expiry</td><td><b>Sharding</b> splits keys across several Redis servers (shards). The <code>{…}</code> part of a key, its hash tag, decides the shard, so the three keys of one bucket sit together and one script can change all three.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="arch">
+    <h2><span class="no">04</span>Architecture</h2>
+    <p>Press <b>Next</b> to follow one buyer from the countdown to a paid order, and then a hold whose payment never comes back. Arrow keys work too.</p>
+    <figure>
+      <div class="diagram" id="diagram">
+        <!-- Conventions: every node is <g class="node" id="n-…">, stores add class "store", outside systems add "ext".
+             Every arrow is <g class="edge" id="e-…"> with a <path> and a short <text> label; add class "async" for queues/events.
+             The STEPS script below lists which ids light up at each step. Keep both markers. -->
+        <svg viewBox="0 0 960 540" role="img" aria-label="The buyer app reads the page from a CDN, joins a waiting room, reserves a unit through the reservation service in Redis and Postgres, and pays through the order service and the payment provider. A relay and sweeper keep Redis consistent with Postgres and check payments before holds expire.">
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker>
+            <marker id="arr-on" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker>
+          </defs>
+          <g class="node ext" id="n-app"><rect x="16" y="40" width="120" height="380" rx="6"/><text x="76" y="226" text-anchor="middle">Buyer app</text><text class="sub" x="76" y="243" text-anchor="middle">web and mobile</text></g>
+          <g class="node" id="n-cdn"><rect x="256" y="40" width="170" height="56" rx="6"/><text x="341" y="64" text-anchor="middle">CDN cache</text><text class="sub" x="341" y="81" text-anchor="middle">page, queue state for 1 s</text></g>
+          <g class="node" id="n-queue"><rect x="256" y="140" width="170" height="56" rx="6"/><text x="341" y="164" text-anchor="middle">Waiting room</text><text class="sub" x="341" y="181" text-anchor="middle">lets 2,000 in per second</text></g>
+          <g class="node" id="n-reserve"><rect x="256" y="240" width="170" height="56" rx="6"/><text x="341" y="264" text-anchor="middle">Reservation service</text><text class="sub" x="341" y="281" text-anchor="middle">checks token, runs Lua</text></g>
+          <g class="node" id="n-order"><rect x="256" y="364" width="170" height="56" rx="6"/><text x="341" y="388" text-anchor="middle">Order service</text><text class="sub" x="341" y="405" text-anchor="middle">checkout, callbacks</text></g>
+          <g class="node ext" id="n-psp"><rect x="256" y="464" width="170" height="56" rx="6"/><text x="341" y="488" text-anchor="middle">Payment provider</text><text class="sub" x="341" y="505" text-anchor="middle">Uzcard and Humo cards</text></g>
+          <g class="node store" id="n-redis"><rect x="536" y="240" width="160" height="56" rx="6"/><text x="616" y="264" text-anchor="middle">Redis stock</text><text class="sub" x="616" y="281" text-anchor="middle">10 buckets, holds</text></g>
+          <g class="node store" id="n-db"><rect x="536" y="364" width="160" height="56" rx="6"/><text x="616" y="388" text-anchor="middle">Orders DB</text><text class="sub" x="616" y="405" text-anchor="middle">Postgres, outbox table</text></g>
+          <g class="node" id="n-relay"><rect x="796" y="364" width="150" height="56" rx="6"/><text x="871" y="388" text-anchor="middle">Relay and sweeper</text><text class="sub" x="871" y="405" text-anchor="middle">outbox, due holds</text></g>
+
+          <g class="edge" id="e-app-cdn"><path d="M136,68 L254,68"/><text x="195" y="60" text-anchor="middle">page, queue state</text></g>
+          <g class="edge" id="e-app-queue"><path d="M136,168 L254,168"/><text x="195" y="160" text-anchor="middle">join, get ticket</text></g>
+          <g class="edge" id="e-app-reserve"><path d="M136,268 L254,268"/><text x="195" y="260" text-anchor="middle">reserve 1 unit</text></g>
+          <g class="edge" id="e-app-order"><path d="M136,392 L254,392"/><text x="195" y="384" text-anchor="middle">checkout, pay</text></g>
+          <g class="edge" id="e-queue-redis"><path d="M426,168 L616,168 L616,238"/><text x="481" y="160" text-anchor="middle">units left?</text></g>
+          <g class="edge" id="e-reserve-redis"><path d="M426,268 L534,268"/><text x="481" y="260" text-anchor="middle">Lua: take 1</text></g>
+          <g class="edge" id="e-reserve-db"><path d="M426,284 L481,284 L481,378 L534,378"/><text x="475" y="334" text-anchor="end">hold row</text></g>
+          <g class="edge" id="e-order-db"><path d="M426,404 L534,404"/><text x="481" y="424" text-anchor="middle">paid + outbox</text></g>
+          <g class="edge" id="e-order-psp"><path d="M311,420 L311,462"/><text x="305" y="446" text-anchor="end">create payment</text></g>
+          <g class="edge async" id="e-psp-order"><path d="M371,464 L371,422"/><text x="377" y="446">callback</text></g>
+          <g class="edge async" id="e-db-relay"><path d="M696,392 L794,392"/><text x="745" y="384" text-anchor="middle">outbox rows</text></g>
+          <g class="edge async" id="e-relay-redis"><path d="M871,364 L871,268 L698,268"/><text x="785" y="260" text-anchor="middle">confirm or release</text></g>
+          <g class="edge" id="e-relay-psp"><path d="M871,420 L871,492 L428,492"/><text x="650" y="484" text-anchor="middle">status check before expiry</text></g>
+        </svg>
+      </div>
+      <figcaption>Only the <span class="num">5,000</span> winners reach Postgres; Redis answers everyone else. Dashed arrows are asynchronous: callbacks and outbox events that can arrive late or more than once.</figcaption>
+    </figure>
+    <div class="stepper" aria-live="polite">
+      <div class="bar">
+        <button id="s-reset" type="button">Overview</button>
+        <button id="s-back" type="button">Back</button>
+        <button id="s-next" type="button" class="primary">Next</button>
+        <span class="count" id="s-count"></span>
+      </div>
+      <h3 id="s-title"></h3>
+      <ul id="s-body"></ul>
+    </div>
+  </section>
+
+  <section id="deep">
+    <h2><span class="no">05</span>Deep dives</h2>
+    <p>The parts an interviewer asks about in detail. Each one: the concrete failure, then the fix, then what the fix costs.</p>
+
+    <div class="card">
+      <h3>Two buyers take the last phone</h3>
+      <p class="label">What goes wrong</p>
+      <ul>
+        <li>Bucket <code>3</code> has <span class="num">1</span> unit left.</li>
+        <li><code>10:00:02.140</code>: request A runs <code>SELECT available</code> and gets <code>1</code>.</li>
+        <li><code>10:00:02.141</code>: request B runs the same query and also gets <code>1</code>.</li>
+        <li>Both pass the check, both write <code>available = 0</code>, both create an order.</li>
+        <li>Result: <span class="num">2</span> orders for <span class="num">1</span> phone. At <span class="num">90,000</span> requests per second this happens on almost every last unit, not once.</li>
+      </ul>
+      <figure>
+        <div class="diagram">
+          <svg viewBox="0 0 900 290" role="img" aria-label="On the left, two requests both read 1 and both write 0, so two orders are made for one phone. On the right, one conditional UPDATE makes request B wait for A and then find 0 units.">
+            <rect class="zone" x="10" y="10" width="430" height="270" rx="8"/>
+            <text class="zone-label" x="24" y="32">READ, THEN WRITE</text>
+            <rect class="zone" x="460" y="10" width="430" height="270" rx="8"/>
+            <text class="zone-label" x="474" y="32">ONE CONDITIONAL UPDATE</text>
+            <text x="115" y="60" text-anchor="middle">Request A</text>
+            <text x="225" y="60" text-anchor="middle">stock</text>
+            <text x="335" y="60" text-anchor="middle">Request B</text>
+            <g class="node"><rect x="50" y="74" width="130" height="32" rx="6"/><text x="115" y="95" text-anchor="middle">read: 1</text></g>
+            <g class="node store"><rect x="200" y="74" width="50" height="32" rx="6"/><text x="225" y="95" text-anchor="middle">1</text></g>
+            <g class="node"><rect x="270" y="118" width="130" height="32" rx="6"/><text x="335" y="139" text-anchor="middle">read: 1</text></g>
+            <g class="node store"><rect x="200" y="118" width="50" height="32" rx="6"/><text x="225" y="139" text-anchor="middle">1</text></g>
+            <g class="node"><rect x="50" y="162" width="130" height="32" rx="6"/><text x="115" y="183" text-anchor="middle">write 0, order</text></g>
+            <g class="node store"><rect x="200" y="162" width="50" height="32" rx="6"/><text x="225" y="183" text-anchor="middle">0</text></g>
+            <g class="node"><rect x="270" y="206" width="130" height="32" rx="6"/><text x="335" y="227" text-anchor="middle">write 0, order</text></g>
+            <g class="node store"><rect x="200" y="206" width="50" height="32" rx="6"/><text x="225" y="227" text-anchor="middle">0</text></g>
+            <g class="edge"><path d="M30,74 L30,236"/><text x="30" y="256" text-anchor="middle">time</text></g>
+            <text x="225" y="266" text-anchor="middle">2 orders for 1 phone</text>
+
+            <text x="565" y="60" text-anchor="middle">Request A</text>
+            <text x="675" y="60" text-anchor="middle">stock</text>
+            <text x="785" y="60" text-anchor="middle">Request B</text>
+            <g class="node"><rect x="500" y="74" width="130" height="32" rx="6"/><text x="565" y="95" text-anchor="middle">UPDATE … &gt; 0</text></g>
+            <g class="node store"><rect x="650" y="74" width="50" height="32" rx="6"/><text x="675" y="95" text-anchor="middle">1</text></g>
+            <g class="node"><rect x="720" y="74" width="130" height="32" rx="6"/><text x="785" y="95" text-anchor="middle">UPDATE … &gt; 0</text></g>
+            <g class="node"><rect x="500" y="118" width="130" height="32" rx="6"/><text x="565" y="139" text-anchor="middle">1 row: order</text></g>
+            <g class="node store"><rect x="650" y="118" width="50" height="32" rx="6"/><text x="675" y="139" text-anchor="middle">0</text></g>
+            <g class="node"><rect x="720" y="118" width="130" height="32" rx="6"/><text x="785" y="139" text-anchor="middle">waits for A</text></g>
+            <g class="node"><rect x="720" y="162" width="130" height="32" rx="6"/><text x="785" y="183" text-anchor="middle">0 rows: sold out</text></g>
+            <g class="node store"><rect x="650" y="162" width="50" height="32" rx="6"/><text x="675" y="183" text-anchor="middle">0</text></g>
+            <g class="edge"><path d="M480,74 L480,192"/><text x="480" y="212" text-anchor="middle">time</text></g>
+            <text x="675" y="266" text-anchor="middle">1 order, B told "sold out"</text>
+          </svg>
+        </div>
+        <figcaption>The check and the change must be one step. On the right the database holds a row lock, so B can only see the row after A has finished.</figcaption>
+      </figure>
+      <p class="label">Fix</p>
+      <p>Make the check and the change one step that nothing can run in between. In SQL, a conditional UPDATE:</p>
+<pre>UPDATE sale_stock
+   SET available = available - 1
+ WHERE sale_id = 'fs_1001' AND bucket_no = 3 AND available &gt; 0;
+<span class="c">-- 1 row updated: you have a unit. 0 rows: this bucket is empty.</span></pre>
+      <p>In Redis, a Lua script. Redis runs one script at a time from start to end, so no other command runs between the check and the decrement.</p>
+<pre><span class="c">-- KEYS: stock, holds, hold_exp of one bucket. ARGV: reservation_id, user_id, expires_at</span>
+local left = tonumber(redis.call('GET', KEYS[1]) or '0')
+if left &lt;= 0 then return 0 end
+redis.call('DECR', KEYS[1])
+redis.call('HSET', KEYS[2], ARGV[1], ARGV[2])
+redis.call('ZADD', KEYS[3], ARGV[3], ARGV[1])
+return 1</pre>
+      <p>Plain <code>DECR</code> followed by <code>INCR</code> when the result is negative also works, but other readers see <code>-3</code> for a moment, and a crash between the two loses a unit.</p>
+      <p class="label">What it costs</p>
+      <p>Every buyer for the same bucket now waits in one line for that row or key. How long that line can get is the next card.</p>
+    </div>
+
+    <div class="card">
+      <h3>One row takes every write</h3>
+      <p class="label">What goes wrong</p>
+      <ul>
+        <li>All <span class="num">5,000</span> units are one row: <code>sale_stock (fs_1001)</code>.</li>
+        <li>Each UPDATE holds the row lock until COMMIT, about <span class="num">1 ms</span> with the disk flush.</li>
+        <li>So that row takes about <span class="num">1,000</span> updates per second, however many CPU cores the database has.</li>
+        <li>Without a waiting room, <span class="num">90,000</span> per second arrive. The pool of <span class="num">200</span> database connections fills in a few milliseconds, and search and cart queries on the same database start to time out.</li>
+        <li>Redis has the same limit in another form: one key lives on one shard, and one shard runs on one CPU core.</li>
+      </ul>
+      <p>This is a <b>hot row</b>: one row that a large share of all writes need at the same moment.</p>
+      <p class="label">Fix: split the stock into buckets</p>
+      <ul>
+        <li><span class="num">10</span> buckets of <span class="num">500</span> units: <code>stock:{fs_1001:0}</code> to <code>stock:{fs_1001:9}</code>.</li>
+        <li>A request starts at a random bucket. If it is empty, it tries the next one, and says "sold out" only after all <span class="num">10</span> are empty. A bucket seen empty is skipped for <span class="num">1 s</span>.</li>
+        <li>A reservation stores its <code>bucket_no</code>, so an expired hold returns its unit to the same bucket.</li>
+        <li>The hash tags <code>{fs_1001:0}</code> to <code>{fs_1001:9}</code> spread the buckets over different Redis shards.</li>
+        <li>Ten rows at ~<span class="num">1,000</span> per second give ~<span class="num">10,000</span> per second in Postgres; ten Redis shards give far more than the <span class="num">2,000</span> per second the waiting room lets in.</li>
+      </ul>
+      <p class="label">What it costs</p>
+      <ul>
+        <li>Near the end, the last <span class="num">12</span> units may sit in <span class="num">7</span> different buckets, so a request may try several buckets before it finds one.</li>
+        <li>"Units left" is a sum of <span class="num">10</span> numbers read at slightly different times. Show it as a rough number.</li>
+        <li>The one-per-customer check cannot sit inside the bucket script, because the customer's key and the bucket may be on different shards. It becomes its own <code>SET buyer:{fs_1001}:{user} NX</code> plus the unique index in Postgres.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>300,000 people arrive in the same ten seconds</h3>
+      <p class="label">What goes wrong</p>
+      <ul>
+        <li><span class="num">300,000</span> people × <span class="num">3</span> presses in <span class="num">10 s</span> = <span class="num">90,000</span> requests per second to checkout.</li>
+        <li>Checkout pods handle <span class="num">10,000</span> per second in total (<span class="num">20</span> pods × <span class="num">500</span>).</li>
+        <li><span class="num">80,000</span> per second time out after <span class="num">5 s</span>. Apps retry, so the next second brings even more. The service never catches up, and <span class="num">98%</span> of these people could never buy anyway.</li>
+      </ul>
+      <p class="label">Fix</p>
+      <ul>
+        <li>Open the queue at <code>09:50</code>, so <span class="num">300,000</span> joins spread over <span class="num">10</span> minutes (~<span class="num">500</span> per second).</li>
+        <li>Everyone who joined before <code>10:00</code> gets a random place; later joiners go behind them. Pressing at <code>09:59:59.999</code> gives no advantage, which removes most of the reason to run bots.</li>
+        <li>The app polls <code>GET /queue/state</code>. The answer is the same for everybody, so the CDN caches it for <span class="num">1 s</span>, and <span class="num">300,000</span> pollers cost the servers almost nothing.</li>
+        <li>Each second the waiting room raises <code>admitted_up_to</code> so that about <span class="num">2,000</span> more tickets pass. When Redis shows no units and no holds, it tells everyone still waiting "sold out".</li>
+        <li>The checkout token is signed and valid for <span class="num">2</span> minutes, so the reservation service checks it without a database call.</li>
+        <li>When ~<span class="num">1,000</span> holds expire at ~<code>10:10</code>, it lets in about <span class="num">1,250</span> more people.</li>
+      </ul>
+      <p class="label">What it costs</p>
+      <p>One more service to run. People far back in the queue wait to learn they lost. The admit rate is a setting someone must choose before the sale, from a load test.</p>
+    </div>
+
+    <div class="card">
+      <h3>The payment callback is late, doubled or missing</h3>
+      <p class="label">What goes wrong</p>
+      <ul>
+        <li>Hold <code>r_01JD8Q</code> was made at <code>10:00:03</code> and expires at <code>10:10:03</code>.</li>
+        <li>The buyer types the Humo SMS code at <code>10:09:58</code>. The provider's callback is delayed and arrives at <code>10:10:41</code>.</li>
+        <li>A simple sweeper returned the unit at <code>10:10:05</code> because the timer ran out. Buyer number <span class="num">5,001</span> reserved it at <code>10:10:06</code> and paid.</li>
+        <li>Two people paid for one phone.</li>
+      </ul>
+      <p class="label">Fix</p>
+      <ul>
+        <li><b>One row decides.</b> The callback and the sweeper both change the reservation with <code>UPDATE … WHERE reservation_id = 'r_01JD8Q' AND status = 'held'</code>. Only one of them can change the row; the other updates <span class="num">0</span> rows and knows it lost.</li>
+        <li><b>Twice:</b> <code>payments.provider_txn_id</code> is unique. The second copy hits the index, changes nothing, and still gets <code>200</code> so the provider stops resending.</li>
+        <li><b>Never:</b> before expiring a held row that has a payment, the sweeper asks the provider for the status of <code>pay_7Q2</code>. <code>succeeded</code> is handled like a callback. <code>pending</code> (the buyer is still on the SMS screen) gets <span class="num">2</span> more minutes, once. <code>failed</code> or <code>not_found</code> lets the row expire.</li>
+        <li><b>Late, after expiry:</b> the callback finds the row <code>expired</code>. It runs the reserve script again for this buyer. If a unit is free, the order goes through. If not, the payment is refunded automatically and the buyer gets an SMS at their <code>+998</code> number.</li>
+        <li>If the provider supports a card hold (approve now, charge later), charge only after the row is <code>paid</code>. A late callback then means cancelling the hold, not a refund.</li>
+      </ul>
+      <p class="label">What it costs</p>
+      <p>A few buyers pay and get a refund, which can take several days to reach the card. More calls to the provider. Support needs a screen for these cases.</p>
+    </div>
+
+    <div class="card">
+      <h3>Postgres says paid, Redis says the hold is expiring</h3>
+      <p class="label">What goes wrong</p>
+      <ul>
+        <li>The callback handler commits <code>paid</code> in Postgres, then calls Redis to take the hold off the expiry list, then publishes <code>order_paid</code> for the warehouse.</li>
+        <li>A deploy kills the pod at <code>10:05:12</code>, right after the commit.</li>
+        <li>Redis still lists the hold as expiring at <code>10:10:03</code>, and the warehouse never hears about the order.</li>
+        <li>The other order fails too: Redis first, then the commit fails, and one unit leaves the sale with no order behind it.</li>
+      </ul>
+      <p>This is a <b>dual write</b>: writing to two systems one after the other, where a crash between the two writes leaves them disagreeing.</p>
+      <p class="label">Fix: the outbox</p>
+      <ul>
+        <li>One transaction: set the reservation to <code>paid</code>, insert the order, insert an outbox row <code>hold_confirmed r_01JD8Q</code>. All three are saved, or none.</li>
+        <li>The relay reads unsent rows every <span class="num">200 ms</span> with <code>WHERE sent_at IS NULL ORDER BY id LIMIT 500 FOR UPDATE SKIP LOCKED</code>, applies them to Redis and the event bus, then sets <code>sent_at</code>.</li>
+        <li>If the relay crashes before it saves <code>sent_at</code>, it sends the row again. So the Redis scripts check the hold id first, and releasing <code>r_01JD8Q</code> a second time adds no unit:</li>
+      </ul>
+<pre><span class="c">-- release(reservation_id): safe to run twice</span>
+if redis.call('HDEL', KEYS[2], ARGV[1]) == 1 then
+  redis.call('ZREM', KEYS[3], ARGV[1])
+  redis.call('INCR', KEYS[1])
+end</pre>
+      <ul>
+        <li>If the reservation service crashes after the Lua script but before its Postgres insert, the sweeper later finds a Redis hold with no row, writes the row as <code>expired</code>, and releases the unit.</li>
+        <li>Every minute a check compares <code>available + holds + paid</code> with <span class="num">5,000</span>. If it is off by even <span class="num">1</span>, admissions pause and someone is paged.</li>
+      </ul>
+      <p class="label">What it costs</p>
+      <p>Redis lags Postgres by up to a second. One more table and one more process to run. Every consumer of the outbox must handle the same event twice.</p>
+    </div>
+
+    <p class="trap"><b>Common mistake:</b> returning a unit the moment a Redis key's TTL (time to live, the expiry set on the key) runs out. Redis can expire keys late, expiry events are lost if the listener is down, and nothing checks whether the buyer paid in the meantime.</p>
+  </section>
+
+  <section id="trade">
+    <h2><span class="no">06</span>Trade-offs</h2>
+    <div class="tbl"><table>
+      <thead><tr><th>Decision</th><th>Chosen</th><th>Alternative</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td>Stock counter</td><td>Redis Lua script per bucket</td><td>Conditional SQL UPDATE per bucket</td><td>Redis answers the <span class="num">98%</span> "no" from RAM. Postgres alone is enough if the waiting room keeps traffic near <span class="num">2,000</span> per second.</td></tr>
+        <tr><td>Hot row</td><td><span class="num">10</span> buckets of <span class="num">500</span></td><td>One row of <span class="num">5,000</span></td><td>One row allows ~<span class="num">1,000</span> writes per second. Buckets cost a few extra tries near the end.</td></tr>
+        <tr><td>Who decides paid or expired</td><td>One Postgres row, conditional UPDATE</td><td>Redis key TTL</td><td>Exactly one winner per reservation. Redis expiry can be late and its events can be lost.</td></tr>
+        <tr><td>Hold length</td><td><span class="num">10</span> minutes</td><td><span class="num">3</span> or <span class="num">30</span> minutes</td><td>A card payment with an SMS code takes <span class="num">1</span> to <span class="num">3</span> minutes. <span class="num">30</span> minutes keeps ~<span class="num">1,000</span> unpaid units out of the sale for half an hour.</td></tr>
+        <tr><td>Front door</td><td>Waiting room with tickets</td><td>Rate limiter that returns <code>429</code></td><td>A <code>429</code> makes apps retry, which adds load, and the winner is whoever's retry happens to get through.</td></tr>
+        <tr><td>Keeping Redis and Postgres consistent</td><td>Outbox and relay</td><td>Write both from the handler</td><td>A crash between two writes leaves them disagreeing; the outbox repeats until both agree.</td></tr>
+        <tr><td>Payment after expiry</td><td>Reserve again if a unit is free, else refund</td><td>Always keep the late order</td><td>Keeping every late payer sells more than <span class="num">5,000</span>.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="follow">
+    <h2><span class="no">07</span>Follow-up questions</h2>
+    <div class="qa">
+      <details><summary>"Redis fails over to a replica in the middle of the sale. What now?"</summary><div>
+        <p>Redis copies to replicas without waiting, so the replica can miss the last second of decrements and show units that are already held.</p>
+        <p>Pause admissions in the waiting room. Wait <span class="num">5 s</span> for requests in flight to finish.</p>
+        <p>Rebuild each bucket from Postgres: <code>available = 500 − count(held or paid in this bucket)</code>. This works because the app gets <code>201</code> only after the Postgres insert.</p>
+        <p>Resume. The buyers see a pause of about <span class="num">30 s</span>, and no unit is sold twice.</p>
+      </div></details>
+      <details><summary>"Why not skip Redis and use only Postgres?"</summary><div>
+        <p>You can, if the waiting room holds traffic at about <span class="num">2,000</span> per second: <span class="num">10</span> bucket rows at ~<span class="num">1,000</span> updates per second each is enough.</p>
+        <p>You lose the outbox for stock and one system to run. Redis is worth adding when several big sales run at once, or when you cannot cap the rate.</p>
+      </div></details>
+      <details><summary>"How do you stop one reseller from buying 50 phones?"</summary><div>
+        <p>One unit per account: <code>SET buyer:{fs_1001}:{user} NX</code> in Redis, plus the unique index <code>(sale_id, user_id)</code> on active reservations in Postgres.</p>
+        <p>Accounts are tied to a verified <code>+998</code> number, so <span class="num">50</span> accounts need <span class="num">50</span> SIM cards.</p>
+        <p>One unit per card too: the provider returns a card fingerprint, and a second order on the same card is refused.</p>
+        <p>The random queue order makes fast bots no better than people.</p>
+      </div></details>
+      <details><summary>"The payment provider goes down at 10:01. What happens to the holds?"</summary><div>
+        <p>Checkout fails fast with a clear error instead of waiting <span class="num">30 s</span> per request. A circuit breaker does this: after many errors in a row it stops calling the provider for a short time.</p>
+        <p>The sweeper stops expiring holds while the provider is down, so buyers do not lose units because of our outage. When it is back, every hold gets the length of the outage added.</p>
+        <p>If a second provider exists, checkout switches to it.</p>
+      </div></details>
+      <details><summary>"Could Kafka replace the waiting room?"</summary><div>
+        <p>One Kafka partition for the sale gives one consumer that handles reserves in order, which also removes the race.</p>
+        <p>But the buyer still needs an answer, so the app must poll for its result. That is a waiting room with more parts.</p>
+        <p>And Kafka would still process <span class="num">295,000</span> messages only to say "no".</p>
+      </div></details>
+      <details><summary>"How do you test this before the real sale?"</summary><div>
+        <p>Load test with <span class="num">100,000</span> simulated buyers against a copy of production.</p>
+        <p>During the test, kill the Redis primary, the relay and half the checkout pods.</p>
+        <p>Afterwards check that <code>available + held + paid = 5,000</code> and that no reservation is both paid and released.</p>
+        <p>Then run a small real sale of <span class="num">50</span> units before the big one.</p>
+      </div></details>
+    </div>
+  </section>
+
+  <section id="listen">
+    <h2><span class="no">08</span>What the interviewer listens for</h2>
+    <ul class="check">
+      <li>You reject read-then-write and write the conditional UPDATE or the Lua script, instead of saying "add a lock".</li>
+      <li>You notice that <span class="num">98%</span> of requests must hear "no" and make that answer the cheapest one.</li>
+      <li>You give a number for what one row can take (~<span class="num">1,000</span> per second) before you split it into buckets.</li>
+      <li>You put a waiting room in front of checkout instead of letting the spike reach it.</li>
+      <li>You treat payment callbacks as late, repeated or missing, and you ask the provider before expiring a hold.</li>
+      <li>One place, a single row with a conditional update, decides paid or expired.</li>
+      <li>You name the dual-write problem and fix it with an outbox and consumers that can take the same event twice.</li>
+      <li>You state the check <code>available + held + paid = 5,000</code> and run it while the sale is live.</li>
+    </ul>
+  </section>
+
+  <footer>Numbers on this page are assumptions for the interview, not figures from any company.</footer>
+</div>
+
+<script>
+(() => {
+  // Each step: a title, short lines of text, and the node/edge ids to light up.
+  const STEPS = [
+    { title: "Before 10:00 the page comes from the CDN", ids: ["n-app", "e-app-cdn", "n-cdn"],
+      lines: ["<span class=\"num\">300,000</span> people reload the product page. The CDN answers; the servers see almost nothing.",
+              "The Buy button turns on at <code>10:00</code> by server time, not by the phone's clock."] },
+    { title: "Join the waiting room", ids: ["n-app", "e-app-queue", "n-queue"],
+      lines: ["From <code>09:50</code> each person gets one signed ticket. Pressing again returns the same ticket.",
+              "Everyone who joined before <code>10:00</code> gets a random place; later joiners go behind them."] },
+    { title: "Let 2,000 people in per second", ids: ["n-queue", "e-queue-redis", "n-redis", "n-app", "e-app-cdn", "n-cdn"],
+      lines: ["Each second the waiting room raises one public number, <code>admitted_up_to</code>, while Redis still has units.",
+              "The app compares its ticket with that number, which the CDN caches for <span class=\"num\">1 s</span>."] },
+    { title: "Take one unit in one atomic step", ids: ["n-app", "e-app-reserve", "n-reserve", "e-reserve-redis", "n-redis"],
+      lines: ["A Lua script checks <code>available &gt; 0</code>, subtracts <span class=\"num\">1</span> and records the hold with expiry <code>10:10:03</code>. Nothing runs in between.",
+              "<span class=\"num\">295,000</span> people get \"sold out\" here, from RAM, without touching Postgres."] },
+    { title: "Save the hold in Postgres", ids: ["n-reserve", "e-reserve-db", "n-db"],
+      lines: ["Insert reservation <code>r_01JD8Q</code>, status <code>held</code>, bucket <code>3</code>. Only the <span class=\"num\">5,000</span> winners write here.",
+              "The app gets <code>201</code> only after this insert, so every hold a buyer was told about is in Postgres."] },
+    { title: "Checkout starts the card payment", ids: ["n-app", "e-app-order", "n-order", "e-order-psp", "n-psp"],
+      lines: ["Order <code>91002317</code> and payment <code>pay_7Q2</code> are created under the app's idempotency key.",
+              "The buyer confirms the Humo payment with the SMS code."] },
+    { title: "Callback: mark paid and add an outbox row, in one transaction", ids: ["n-psp", "e-psp-order", "n-order", "e-order-db", "n-db"],
+      lines: ["<code>UPDATE reservations SET status = 'paid' WHERE reservation_id = 'r_01JD8Q' AND status = 'held'</code>",
+              "A second copy of the callback hits the unique <code>provider_txn_id</code>, changes nothing, and still gets <code>200</code>."] },
+    { title: "The relay confirms the unit in Redis", ids: ["n-db", "e-db-relay", "n-relay", "e-relay-redis", "n-redis"],
+      lines: ["The relay reads the outbox row and removes <code>r_01JD8Q</code> from the expiry list, so the sweeper never returns that unit."] },
+    { title: "Failure: the callback never arrives", ids: ["n-relay", "e-relay-psp", "n-psp"],
+      lines: ["At <code>10:10:03</code> the hold is due. Before expiring it, the sweeper asks the provider about <code>pay_7Q2</code>.",
+              "<code>succeeded</code> is handled like a callback. <code>pending</code> gets <span class=\"num\">2</span> more minutes, once. <code>failed</code> or <code>not_found</code> lets it expire."] },
+    { title: "Failure: expire the hold and return the unit", ids: ["n-relay", "n-db", "e-db-relay", "e-relay-redis", "n-redis", "n-queue"],
+      lines: ["One transaction sets <code>status = 'expired' WHERE status = 'held'</code> and adds an outbox row. The relay adds the unit back to bucket <code>3</code>.",
+              "The waiting room lets one more person in. A callback that comes after this finds the row expired: reserve again, or refund."] },
+  ];
+
+  const $ = id => document.getElementById(id);
+  const fig = $("diagram");
+  let step = 0; // 0 = overview, everything visible
+
+  function render() {
+    fig.classList.toggle("stepping", step > 0);
+    fig.querySelectorAll(".on").forEach(el => el.classList.remove("on"));
+    if (step === 0) {
+      $("s-title").textContent = "Overview";
+      $("s-body").innerHTML = "<li>All parts at once. Press <b>Next</b> to follow one request.</li>";
+    } else {
+      const s = STEPS[step - 1];
+      s.ids.forEach(id => { const el = document.getElementById(id); if (el) el.classList.add("on"); });
+      $("s-title").textContent = s.title;
+      $("s-body").innerHTML = s.lines.map(l => `<li>${l}</li>`).join("");
+    }
+    $("s-count").textContent = `Step ${step} of ${STEPS.length}`;
+    $("s-back").disabled = step === 0;
+    $("s-reset").disabled = step === 0;
+    $("s-next").disabled = step === STEPS.length;
+  }
+  const go = to => { step = Math.max(0, Math.min(STEPS.length, to)); render(); };
+  $("s-next").addEventListener("click", () => go(step + 1));
+  $("s-back").addEventListener("click", () => go(step - 1));
+  $("s-reset").addEventListener("click", () => go(0));
+  document.addEventListener("keydown", e => {
+    if (e.target.closest("input, select, textarea, summary")) return;
+    if (e.key === "ArrowRight") go(step + 1);
+    if (e.key === "ArrowLeft") go(step - 1);
+  });
+  render();
+})();
+</script>
