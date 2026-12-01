@@ -1,0 +1,660 @@
+<title>OTP and Notification Service</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@600;700&family=Source+Sans+3:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+  /* Layout: a design doc read top to bottom in interview order; one architecture figure with a step-through of the main request path is the centrepiece. */
+  :root {
+    --bg: #F3F5F7;
+    --panel: #FFFFFF;
+    --ink: #15202B;
+    --muted: #5B6875;
+    --rule: #D8DEE4;
+    --node: #FFFFFF;
+    --store: #E8F0F6;
+    --accent: #0F6E8C;
+    --accent-soft: #DDEFF5;
+    --warn: #A35409;
+    --warn-soft: #FBEBD9;
+    --bad: #B4232C;
+    --good: #1F7A4D;
+    --display: "Schibsted Grotesk", "Avenir Next", system-ui, sans-serif;
+    --body: "Source Sans 3", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0F1418; --panel: #161D23; --ink: #E2E8EE; --muted: #93A1AE; --rule: #27313A;
+      --node: #1B242C; --store: #1A2A36; --accent: #4FB3D4; --accent-soft: #163543;
+      --warn: #F0A44B; --warn-soft: #3A2A16; --bad: #F07178; --good: #5FCB9F;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0F1418; --panel: #161D23; --ink: #E2E8EE; --muted: #93A1AE; --rule: #27313A;
+    --node: #1B242C; --store: #1A2A36; --accent: #4FB3D4; --accent-soft: #163543;
+    --warn: #F0A44B; --warn-soft: #3A2A16; --bad: #F07178; --good: #5FCB9F;
+    color-scheme: dark;
+  }
+
+  body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 17px; line-height: 1.6; }
+  .wrap {
+    max-width: 980px; margin: 0 auto;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 36px 80px;
+    display: grid; gap: 40px;
+  }
+  header { display: grid; gap: 12px; }
+  .eyebrow { margin: 0; font: 600 12px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  h1 { margin: 0; font: 700 clamp(30px, 5vw, 46px)/1.08 var(--display); text-wrap: balance; }
+  h2 { margin: 0; font: 700 24px/1.2 var(--display); text-wrap: balance; display: flex; gap: 12px; align-items: baseline; }
+  h2 .no { font: 600 13px var(--mono); color: var(--accent); }
+  h3 { margin: 0; font: 600 18px/1.3 var(--display); }
+  p { margin: 0; }
+  code, .num { font-family: var(--mono); font-size: .88em; font-variant-numeric: tabular-nums slashed-zero; }
+  a { color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .ask { margin: 0; padding: 14px 18px; background: var(--panel); border: 1px solid var(--rule); border-left: 4px solid var(--accent); border-radius: 0 8px 8px 0; font-size: 19px; max-width: 70ch; }
+  .ask b { font-weight: 600; }
+  .fits { color: var(--muted); max-width: 70ch; }
+
+  /* interview clock: the order and the minutes are real information */
+  .clock { display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); gap: 4px; }
+  .clock a { display: grid; gap: 2px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; text-decoration: none; color: var(--ink); min-width: 0; }
+  .clock .min { font: 600 12px var(--mono); color: var(--accent); }
+  .clock .lbl { font-size: 14px; line-height: 1.25; }
+  @media (max-width: 640px) { .clock { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+  section { display: grid; gap: 16px; scroll-margin-top: 16px; }
+  section > p, section > ul, section > ol, .prose { max-width: 72ch; }
+  ul, ol { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
+
+  .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  @media (max-width: 720px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+  .card { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 16px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+  .card h3 { font-size: 16px; }
+  .label { font: 600 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+
+  .tbl { overflow-x: auto; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; min-width: 560px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  th { font: 600 12px var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); background: var(--bg); }
+  td.n { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  pre { margin: 0; padding: 14px 16px; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; overflow-x: auto; font: 14px/1.55 var(--mono); }
+  pre .c { color: var(--muted); }
+
+  .note { padding: 12px 14px; border-radius: 8px; background: var(--accent-soft); max-width: 72ch; }
+  .trap { padding: 12px 14px; border-radius: 8px; background: var(--warn-soft); max-width: 72ch; }
+  .trap b { color: var(--warn); }
+
+  /* architecture figure + stepper */
+  figure { margin: 0; display: grid; gap: 10px; }
+  .diagram { overflow-x: auto; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 12px; }
+  .diagram svg { display: block; width: 100%; min-width: 760px; height: auto; color: var(--ink); }
+  figcaption { font-size: 15px; color: var(--muted); max-width: 72ch; }
+  svg text { font-family: var(--body); font-size: 13px; fill: currentColor; }
+  svg .node rect { fill: var(--node); stroke: currentColor; stroke-width: 1.2; }
+  svg .node.store rect { fill: var(--store); }
+  svg .node.ext rect { stroke-dasharray: 5 4; }
+  svg .node .sub { font-size: 11px; fill: var(--muted); }
+  svg .edge path { fill: none; stroke: currentColor; stroke-width: 1.3; marker-end: url(#arr); }
+  svg .edge text { font-size: 11.5px; fill: var(--muted); }
+  svg .edge.async path { stroke-dasharray: 6 4; }
+  svg .zone { fill: none; stroke: var(--rule); stroke-width: 1; stroke-dasharray: 3 3; }
+  svg .zone-label { font: 600 11px var(--mono); fill: var(--muted); letter-spacing: .05em; }
+  svg #arr path { fill: currentColor; }
+  svg #arr-on path { fill: var(--accent); }
+  .stepping svg .node, .stepping svg .edge { opacity: .25; transition: opacity .2s; }
+  .stepping svg .on { opacity: 1; }
+  svg .node.on rect { stroke: var(--accent); stroke-width: 2.4; }
+  svg .edge.on path { stroke: var(--accent); stroke-width: 2.2; marker-end: url(#arr-on); }
+  svg .edge.on text { fill: var(--accent); font-weight: 600; }
+  @media (prefers-reduced-motion: reduce) { .stepping svg .node, .stepping svg .edge { transition: none; } }
+
+  .stepper { display: grid; gap: 10px; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 14px 16px; }
+  .stepper .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .stepper .count { font: 13px var(--mono); color: var(--muted); }
+  .stepper h3 { font-size: 17px; }
+  .stepper ul { max-width: 72ch; }
+  button {
+    font: 600 14px var(--body); color: var(--ink); background: var(--panel);
+    border: 1px solid var(--rule); border-radius: 6px; padding: 7px 14px; cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--panel); }
+
+  details { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 16px; }
+  details > summary { cursor: pointer; font-weight: 600; }
+  details[open] > summary { margin-bottom: 8px; }
+  details > div { display: grid; gap: 8px; max-width: 72ch; }
+  .qa { display: grid; gap: 8px; }
+
+  .check { list-style: none; padding: 0; }
+  .check li { padding-left: 26px; position: relative; }
+  .check li::before { content: ""; position: absolute; left: 2px; top: .45em; width: 12px; height: 7px; border-left: 2px solid var(--good); border-bottom: 2px solid var(--good); transform: rotate(-45deg); }
+
+  footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--rule); padding-top: 16px; }
+</style>
+
+<div class="wrap">
+  <header>
+    <p class="eyebrow">System design · 07 of 10</p>
+    <h1>Design an OTP and notification service</h1>
+    <p class="ask"><b>The interviewer says:</b> "Design the service that sends one-time login codes by SMS, plus push and SMS notifications, for an app with millions of users. Codes must arrive within seconds, even when one SMS provider is down."</p>
+    <p class="fits">Marketplace and banking apps in Uzbekistan, such as Uzum and Alif, let people sign in with a +998 phone number, so a fast SMS code is part of the product itself.</p>
+  </header>
+
+  <!-- Interview clock: links to the sections below, minutes for a 45-minute round. Keep 5 entries. -->
+  <nav class="clock" aria-label="How to spend 45 minutes" style="--n:5">
+    <a href="#req"><span class="min">5 min</span><span class="lbl">Requirements</span></a>
+    <a href="#est"><span class="min">4 min</span><span class="lbl">Estimates</span></a>
+    <a href="#api"><span class="min">8 min</span><span class="lbl">API and data</span></a>
+    <a href="#arch"><span class="min">12 min</span><span class="lbl">Architecture</span></a>
+    <a href="#deep"><span class="min">16 min</span><span class="lbl">Deep dives</span></a>
+  </nav>
+
+  <section id="req">
+    <h2><span class="no">01</span>Requirements</h2>
+    <p>Ask these before drawing anything. Each answer changes the design. An OTP (one-time password) is a short code that works once, and only for a few minutes.</p>
+    <ul>
+      <li><b>"How fast is 'within seconds', and for what share of codes?"</b> A target such as "<span class="num">95%</span> of codes on the phone within <span class="num">10 s</span>" tells you how quickly a broken provider must be noticed and replaced.</li>
+      <li><b>"How many SMS a day, and how big are marketing campaigns?"</b> <span class="num">440,000</span> codes a day is a small load. Next to one campaign of <span class="num">2,000,000</span> SMS, codes need their own queue and reserved capacity.</li>
+      <li><b>"How many SMS providers do we have contracts with, and what are their speed limits and prices?"</b> Failover (moving traffic to a backup when the main one fails) needs at least two. Each provider accepts only so many SMS per second, and prices differ.</li>
+      <li><b>"Do we send codes to foreign numbers?"</b> A foreign SMS can cost <span class="num">30</span> times more than one to a +998 number. Foreign ranges are where SMS pumping happens: bots request codes to numbers whose owners are paid for every SMS those numbers receive.</li>
+      <li><b>"Which channels besides SMS?"</b> Push is almost free and SMS is paid per message, so "push first, SMS only when needed" changes the monthly bill more than any other choice.</li>
+      <li><b>"Who owns opt-outs and quiet hours: this service or each product team?"</b> If each team checks on its own, one team will forget, and users get a sale SMS at <span class="num">23:00</span>.</li>
+    </ul>
+    <div class="cols">
+      <div class="card"><h3>Functional</h3><ul>
+        <li>Send a <span class="num">6</span>-digit login code by SMS to a +998 number, check it, and make it unusable after one correct entry.</li>
+        <li>Send transactional messages (payment made, order shipped) by push, with SMS as a backup for important ones.</li>
+        <li>Send marketing campaigns of up to <span class="num">2,000,000</span> SMS inside an allowed time window.</li>
+        <li>Texts in Uzbek and Russian, chosen by the user's app language.</li>
+        <li>Users can turn off message categories per channel; marketing respects quiet hours.</li>
+        <li>The status of every message, and the cost per team, provider and category.</li>
+      </ul></div>
+      <div class="card"><h3>Non-functional</h3><ul>
+        <li><span class="num">95%</span> of codes delivered within <span class="num">10 s</span>, <span class="num">99%</span> within <span class="num">30 s</span> (assumed targets).</li>
+        <li>One provider down does not stop codes: traffic moves to the other within <span class="num">3</span> minutes.</li>
+        <li>A marketing campaign never slows down a code.</li>
+        <li>One request leads to at most one message, even when the request is retried.</li>
+        <li>Codes are never stored or logged as plain text.</li>
+        <li>An alert fires when SMS spend in an hour is far above normal.</li>
+      </ul></div>
+    </div>
+  </section>
+
+  <section id="est">
+    <h2><span class="no">02</span>Estimates</h2>
+    <p>Every number below is an assumption you say out loud, not a figure from any company. Round them: only the size matters.</p>
+    <div class="tbl"><table>
+      <thead><tr><th>Quantity</th><th>Assumption</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><td>Daily users</td><td>About <span class="num">37 M</span> people live in Uzbekistan. Assume <span class="num">10 M</span> have the app and <span class="num">2 M</span> open it each day.</td><td class="n">2 M / day</td></tr>
+        <tr><td>Codes per day</td><td><span class="num">20%</span> of daily users need a code (new phone, expired session, payment check), plus <span class="num">10%</span> resends.</td><td class="n">2 M × 0.2 × 1.1 ≈ 440,000</td></tr>
+        <tr><td>Code rate</td><td><span class="num">440,000 ÷ 86,400 s</span>. Evening peak is <span class="num">10×</span> the average; a sale day is <span class="num">5×</span> a normal peak.</td><td class="n">~5 / s avg<br>~50 / s peak<br>~250 / s sale day</td></tr>
+        <tr><td>Transactional messages</td><td><span class="num">3</span> per daily user per day; <span class="num">95%</span> go by push, <span class="num">5%</span> by SMS.</td><td class="n">5.7 M push / day<br>300,000 SMS / day</td></tr>
+        <tr><td>One marketing campaign</td><td><span class="num">2,000,000</span> SMS, sent at most <span class="num">150</span> per second.</td><td class="n">2 M ÷ 150 ≈ 3.7 h</td></tr>
+        <tr><td>Provider capacity</td><td>Provider A accepts <span class="num">300</span> SMS/s, provider B <span class="num">200</span> SMS/s (contract limits).</td><td class="n">500 SMS / s total</td></tr>
+        <tr><td>SMS cost</td><td><span class="num">$0.005</span> per +998 SMS part, <span class="num">$0.15</span> per foreign SMS.</td><td class="n">740,000 × $0.005 ≈ $3,700 / day<br>≈ $111,000 / month<br>one campaign ≈ $10,000</td></tr>
+        <tr><td>Live codes in Redis</td><td><span class="num">50</span> new codes per second at peak, each kept <span class="num">180 s</span>, about <span class="num">200</span> bytes each.</td><td class="n">~9,000 keys, ~2 MB</td></tr>
+        <tr><td>Message log</td><td>~<span class="num">8.5 M</span> rows a day (transactional, codes, one campaign), ~<span class="num">400</span> bytes each, kept <span class="num">90</span> days.</td><td class="n">~3.4 GB / day<br>~300 GB total</td></tr>
+        <tr><td>Delivery reports</td><td>A delivery report is a message the provider sends back later, saying whether an SMS reached the phone. One per SMS part.</td><td class="n">~250 / s at peak</td></tr>
+      </tbody>
+    </table></div>
+    <p class="note">What the numbers say: codes are a small stream (<span class="num">50 / s</span> at peak) that must be fast. Campaigns are a large stream (<span class="num">2,000,000</span> at once) that can wait. The design is mostly about keeping the two apart, and about money.</p>
+  </section>
+
+  <section id="api">
+    <h2><span class="no">03</span>API and data model</h2>
+    <p>The app reaches the OTP endpoints through the API gateway. Other services do not call this service directly. They publish events to Kafka, a log of messages that readers process in order; each named stream in Kafka is a topic. An idempotency key is an id chosen by the sender: a second event with the same key sends nothing new.</p>
+<pre style="font-variant-ligatures: none"><span class="c"># Send a code. The gateway adds the client IP. A repeat within 60 s returns the same otp_id.</span>
+POST /v1/otp/send
+  {"phone": "+998901234567", "purpose": "login", "lang": "uz", "device_id": "d-7f3a"}
+  → 202 {"otp_id": "otp_8Kq2", "resend_after_s": 60, "expires_in_s": 180}
+  → 429 {"error": "too_many_codes", "retry_after_s": 1740}
+
+<span class="c"># Check a code. A wrong code lowers attempts_left; the fifth wrong code deletes every live code.</span>
+POST /v1/otp/verify
+  {"phone": "+998901234567", "purpose": "login", "code": "482913"}
+  → 200 {"ok": true}
+  → 400 {"ok": false, "attempts_left": 3}
+  → 410 {"error": "expired_or_used"}
+
+<span class="c"># Any service: one event per message, published to topic notify.tx.</span>
+  {"idempotency_key": "order-77812-shipped", "user_id": 5512093,
+   "category": "order_status", "template": "order_shipped",
+   "params": {"order_no": "77812"}, "channels": ["push", "sms"]}
+
+<span class="c"># Marketing tool: one call; the service expands it into 2,000,000 jobs on notify.bulk.</span>
+POST /v1/campaigns
+  {"segment_id": "seg_441", "template": "sale_11_11", "window": "10:00-20:00", "max_per_s": 150}
+  → 201 {"campaign_id": "cmp_9", "recipients": 2000000, "estimated_cost_usd": 10000}
+
+<span class="c"># Provider callback: a delivery report (DLR).</span>
+POST /v1/dlr/{provider}
+  {"provider_msg_id": "A-88231", "status": "DELIVERED", "done_at": "2026-11-24T14:02:07Z"}
+  → 200</pre>
+    <p>Codes, limits and health counters live in Redis with a TTL. TTL (time to live) is how long Redis keeps a key before it deletes the key by itself.</p>
+    <div class="card">
+      <h3>The code: how it is made, stored and checked</h3>
+      <ul>
+        <li><b>Made:</b> <span class="num">6</span> digits from a cryptographic random generator (<code>secrets.randbelow(1_000_000)</code> in Python). Never from <code>random</code>, whose next values can be predicted.</li>
+        <li><b>Stored:</b> only <code>HMAC-SHA256(server_key, phone + purpose + code)</code>. HMAC is a hash that cannot be computed without a secret key. A plain SHA-256 is not enough: there are only <span class="num">1,000,000</span> possible codes, so a leaked plain hash is reversed by trying all of them in under a second.</li>
+        <li><b>Expires:</b> each code works for <span class="num">180 s</span>. The Redis key holds up to <span class="num">3</span> live codes (one per resend), each with its own expiry time.</li>
+        <li><b>Attempts:</b> at most <span class="num">5</span> wrong tries, then every live code is deleted. With <span class="num">3</span> live codes, a guesser's chance is <span class="num">15 / 1,000,000 = 0.0015%</span>.</li>
+        <li><b>Used once:</b> the check and the delete run in one Lua script. A Lua script is a small program that Redis runs as one step, with no other command in between, so two requests with the right code at the same moment cannot both pass.</li>
+      </ul>
+<pre style="font-variant-ligatures: none"><span class="c">-- KEYS[1] = otp:998901234567:login   ARGV[1] = HMAC of the code the user typed</span>
+local now = tonumber(redis.call('TIME')[1])
+local expires = redis.call('HGET', KEYS[1], ARGV[1])
+if expires and tonumber(expires) > now then
+  redis.call('DEL', KEYS[1])                <span class="c">-- correct: every code for this login is now dead</span>
+  return 'ok'
+end
+if redis.call('EXISTS', KEYS[1]) == 0 then return 'expired_or_used' end
+local tries = redis.call('HINCRBY', KEYS[1], 'attempts', 1)
+if tries >= 5 then redis.call('DEL', KEYS[1]) end
+return 'wrong'</pre>
+    </div>
+    <div class="tbl"><table>
+      <thead><tr><th>Redis key</th><th>Value</th><th>TTL</th><th>Used for</th></tr></thead>
+      <tbody>
+        <tr><td><code>otp:998901234567:login</code></td><td>hash: <code>&lt;code HMAC&gt; → expires_at</code> for up to <span class="num">3</span> codes, plus <code>attempts</code></td><td class="n">180 s</td><td>the live codes for one phone and purpose; a resend renews the TTL</td></tr>
+        <tr><td><code>otp:resend:998901234567</code></td><td><code>otp_8Kq2</code>, written with <code>SET … NX EX 60</code></td><td class="n">60 s</td><td>resend cooldown; a repeat request gets this <code>otp_id</code> back</td></tr>
+        <tr><td><code>rl:otp:phone:998901234567</code></td><td>counter</td><td class="n">3600 s</td><td>at most <span class="num">5</span> codes per phone per hour</td></tr>
+        <tr><td><code>rl:otp:ip:84.54.70.12</code></td><td>counter</td><td class="n">600 s</td><td>at most <span class="num">20</span> codes per IP per <span class="num">10</span> minutes</td></tr>
+        <tr><td><code>rl:otp:country:44</code></td><td>counter</td><td class="n">3600 s</td><td>hourly budget per foreign country code, for example <span class="num">100</span></td></tr>
+        <tr><td><code>dedup:order-77812-shipped</code></td><td>our <code>msg_id</code></td><td class="n">24 h</td><td>drop an event that Kafka delivers twice</td></tr>
+        <tr><td><code>health:A:99893:202611241402</code></td><td>hash: <code>sent</code>, <code>delivered_30s</code>, <code>verified</code></td><td class="n">1 h</td><td>delivery rate per provider, number prefix and minute</td></tr>
+      </tbody>
+    </table></div>
+    <div class="tbl"><table>
+      <thead><tr><th>Table</th><th>Columns</th><th>Key / index</th></tr></thead>
+      <tbody>
+        <tr><td><code>messages</code></td><td><code>msg_id, user_id, team, channel, category, priority, template, lang, provider, provider_msg_id, parts, cost_usd_micros, status, created_at, sent_at, delivered_at</code></td><td>PK <code>msg_id</code>; unique <code>(provider, provider_msg_id)</code>; one partition per day, dropped after <span class="num">90</span> days</td></tr>
+        <tr><td><code>templates</code></td><td><code>name, lang, channel, version, body, max_parts</code></td><td>PK <code>(name, lang, channel, version)</code></td></tr>
+        <tr><td><code>device_tokens</code></td><td><code>token, user_id, platform, app_version, last_seen_at, invalid_at</code></td><td>PK <code>token</code>; index <code>user_id</code></td></tr>
+        <tr><td><code>preferences</code></td><td><code>user_id, category, channel, enabled, quiet_from, quiet_to, time_zone, lang</code></td><td>PK <code>(user_id, category, channel)</code></td></tr>
+        <tr><td><code>provider_routes</code></td><td><code>prefix, provider, weight, price_usd_micros, max_per_s</code></td><td>PK <code>(prefix, provider)</code></td></tr>
+        <tr><td><code>pending_dlr</code></td><td><code>provider, provider_msg_id, status, received_at</code></td><td>reports that arrived before their message row; kept <span class="num">10</span> minutes</td></tr>
+        <tr><td><code>cost_hourly</code></td><td><code>hour, team, category, provider, country, messages, parts, cost_usd</code></td><td>PK <code>(hour, team, category, provider, country)</code></td></tr>
+      </tbody>
+    </table></div>
+    <div class="cols">
+      <div class="card">
+        <h3>Templates in Uzbek and Russian</h3>
+        <p><code>uz</code> <code>Kirish kodi: 482913. Uni hech kimga aytmang. Kod 3 daqiqa amal qiladi.</code></p>
+        <p><code>ru</code> <code>Код для входа: 482913. Никому его не говорите. Действует 3 минуты.</code></p>
+        <ul>
+          <li>One SMS holds <span class="num">160</span> Latin characters (GSM-7 encoding), but only <span class="num">70</span> if any character is outside that set, such as Cyrillic (UCS-2 encoding). Longer texts are split into parts of <span class="num">153</span> or <span class="num">67</span> characters, and each part is paid for.</li>
+          <li>The Uzbek text is <span class="num">70</span> characters and the Russian one <span class="num">66</span>, so both fit in one part. Five more Russian characters would double the price of every Russian code.</li>
+          <li>Uzbek <code>o‘</code> and <code>g‘</code> written with the sign <code>‘</code> are not in GSM-7. One such letter turns a <span class="num">150</span>-character Uzbek SMS into <span class="num">3</span> paid parts instead of <span class="num">1</span>. SMS templates use the plain apostrophe: <code>yo'lga chiqdi</code>.</li>
+          <li>When a template is saved, it is filled with the longest allowed values and rejected if it needs more parts than its <code>max_parts</code>.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Push and dead device tokens</h3>
+        <ul>
+          <li>FCM (Google's push service for Android) and APNs (Apple's push service for iOS) deliver to a device token, an id that the phone gives the app.</li>
+          <li>A token stops working when the app is deleted or reinstalled. FCM answers <code>404 UNREGISTERED</code>; APNs answers <code>410 Unregistered</code> or <code>400 BadDeviceToken</code>.</li>
+          <li>On these answers, set <code>invalid_at</code> and never retry the token. With <span class="num">5.7 M</span> pushes a day and <span class="num">3%</span> dead tokens, retrying each dead token <span class="num">3</span> times wastes about <span class="num">500,000</span> calls a day.</li>
+          <li>FCM and APNs only say "accepted". For important messages the app reports "received"; no report within <span class="num">2</span> minutes means the message goes by SMS.</li>
+          <li>The app sends its current token on every start, so a new token replaces the old one quickly.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Preferences and quiet hours</h3>
+        <ul>
+          <li>Checked in one place, by the sender just before sending, not by each product team.</li>
+          <li><code>otp</code> and <code>security</code> ignore opt-outs and quiet hours. <code>order_status</code> follows the user's channel choices. <code>marketing</code> needs opt-in and is never sent during quiet hours, <code>21:00–09:00</code> local time.</li>
+          <li>Uzbekistan has one time zone (UTC+5), but some users live abroad. Store a time zone per user, with <code>Asia/Tashkent</code> as the default.</li>
+          <li>A marketing job that falls in quiet hours goes to a delay queue until <code>09:00</code>. If the campaign window has ended by then, the job is dropped and counted as <code>skipped_quiet_hours</code>.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Cost dashboard</h3>
+        <ul>
+          <li>Every message row stores <code>team</code>, <code>category</code>, <code>provider</code>, country, <code>parts</code> and the price at send time.</li>
+          <li>An hourly job sums them into <code>cost_hourly</code>; the dashboard reads only that table.</li>
+          <li>Panels: spend per hour against the same hour last week; cost per delivered code per provider; share of foreign SMS; average parts per template.</li>
+          <li>Cost per delivered code is the number to compare. A provider at <span class="num">$0.0045</span> with <span class="num">80%</span> delivered costs <span class="num">$0.0056</span> per delivered code. One at <span class="num">$0.0050</span> with <span class="num">98%</span> delivered costs <span class="num">$0.0051</span>. The lower price is the higher cost.</li>
+          <li>Alerts: spend this hour over <span class="num">3×</span> the same hour last week; foreign share over <span class="num">5%</span>; a template averaging over <span class="num">1.5</span> parts.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="arch">
+    <h2><span class="no">04</span>Architecture</h2>
+    <p>Press <b>Next</b> to follow one login code, then a push notification, then a provider failure. Arrow keys work too.</p>
+    <figure>
+      <div class="diagram" id="diagram">
+        <!-- Conventions: every node is <g class="node" id="n-…">, stores add class "store", outside systems add "ext".
+             Every arrow is <g class="edge" id="e-…"> with a <path> and a short <text> label; add class "async" for queues/events.
+             The STEPS script below lists which ids light up at each step. Keep both markers. -->
+        <svg viewBox="0 0 980 350" role="img" aria-label="The app asks the notification API for a code. Jobs go through Kafka topics to the sender, which sends SMS through provider A or B, or push through FCM and APNs. Delivery reports come back to a receiver that updates provider health in Redis.">
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker>
+            <marker id="arr-on" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker>
+          </defs>
+          <g class="node ext" id="n-app"><rect x="20" y="30" width="140" height="56" rx="6"/><text x="90" y="54" text-anchor="middle">Mobile app</text><text class="sub" x="90" y="71" text-anchor="middle">+998 90 123 45 67</text></g>
+          <g class="node" id="n-svc"><rect x="20" y="150" width="140" height="56" rx="6"/><text x="90" y="174" text-anchor="middle">Other services</text><text class="sub" x="90" y="191" text-anchor="middle">orders, marketing</text></g>
+          <g class="node" id="n-api"><rect x="270" y="30" width="170" height="56" rx="6"/><text x="355" y="54" text-anchor="middle">Notification API</text><text class="sub" x="355" y="71" text-anchor="middle">limits, codes, resend</text></g>
+          <g class="node store" id="n-queue"><rect x="270" y="150" width="170" height="56" rx="6"/><text x="355" y="174" text-anchor="middle">Kafka topics</text><text class="sub" x="355" y="191" text-anchor="middle">otp · tx · bulk</text></g>
+          <g class="node store" id="n-redis"><rect x="530" y="30" width="170" height="56" rx="6"/><text x="615" y="54" text-anchor="middle">Redis</text><text class="sub" x="615" y="71" text-anchor="middle">codes, limits, health</text></g>
+          <g class="node" id="n-worker"><rect x="530" y="150" width="170" height="56" rx="6"/><text x="615" y="174" text-anchor="middle">Sender + router</text><text class="sub" x="615" y="191" text-anchor="middle">prefs, template, provider</text></g>
+          <g class="node ext" id="n-push"><rect x="530" y="270" width="170" height="56" rx="6"/><text x="615" y="294" text-anchor="middle">FCM / APNs</text><text class="sub" x="615" y="311" text-anchor="middle">push to Android, iOS</text></g>
+          <g class="node" id="n-dlr"><rect x="790" y="30" width="150" height="56" rx="6"/><text x="865" y="54" text-anchor="middle">DLR receiver</text><text class="sub" x="865" y="71" text-anchor="middle">late delivery reports</text></g>
+          <g class="node ext" id="n-provA"><rect x="790" y="150" width="150" height="56" rx="6"/><text x="865" y="174" text-anchor="middle">SMS provider A</text><text class="sub" x="865" y="191" text-anchor="middle">normal share 70%</text></g>
+          <g class="node ext" id="n-provB"><rect x="790" y="270" width="150" height="56" rx="6"/><text x="865" y="294" text-anchor="middle">SMS provider B</text><text class="sub" x="865" y="311" text-anchor="middle">normal share 30%</text></g>
+          <g class="edge" id="e-app-api"><path d="M160,58 L268,58"/><text x="214" y="50" text-anchor="middle">request code</text></g>
+          <g class="edge async" id="e-svc-queue"><path d="M160,178 L268,178"/><text x="214" y="170" text-anchor="middle">events, campaigns</text></g>
+          <g class="edge" id="e-api-redis"><path d="M440,58 L528,58"/><text x="484" y="50" text-anchor="middle">limits, hash</text></g>
+          <g class="edge async" id="e-api-queue"><path d="M355,86 L355,148"/><text x="363" y="121">code job</text></g>
+          <g class="edge async" id="e-queue-worker"><path d="M440,178 L528,178"/><text x="484" y="170" text-anchor="middle">codes first</text></g>
+          <g class="edge" id="e-worker-redis"><path d="M615,148 L615,88"/><text x="623" y="121">read health</text></g>
+          <g class="edge" id="e-worker-provA"><path d="M700,178 L788,178"/><text x="744" y="170" text-anchor="middle">SMS</text></g>
+          <g class="edge" id="e-worker-provB"><path d="M700,198 L788,280"/><text x="732" y="258" text-anchor="end">SMS</text></g>
+          <g class="edge" id="e-worker-push"><path d="M615,206 L615,268"/><text x="623" y="241">push</text></g>
+          <g class="edge async" id="e-provA-dlr"><path d="M865,148 L865,88"/><text x="873" y="121">DLR</text></g>
+          <g class="edge async" id="e-provB-dlr"><path d="M940,298 L960,298 L960,58 L942,58"/><text x="954" y="241" text-anchor="end">DLR</text></g>
+          <g class="edge" id="e-dlr-redis"><path d="M790,58 L702,58"/><text x="746" y="50" text-anchor="middle">delivery rates</text></g>
+        </svg>
+      </div>
+      <figcaption>Solid arrows are direct calls; dashed arrows go through Kafka or arrive later. SMS and push reach the same phone as the app on the left; that last hop is not drawn. The message log and the cost job are left out to keep the figure readable.</figcaption>
+    </figure>
+    <div class="stepper" aria-live="polite">
+      <div class="bar">
+        <button id="s-reset" type="button">Overview</button>
+        <button id="s-back" type="button">Back</button>
+        <button id="s-next" type="button" class="primary">Next</button>
+        <span class="count" id="s-count"></span>
+      </div>
+      <h3 id="s-title"></h3>
+      <ul id="s-body"></ul>
+    </div>
+  </section>
+
+  <section id="deep">
+    <h2><span class="no">05</span>Deep dives</h2>
+    <p>The parts an interviewer asks about most. Each one: the concrete failure, then the fix, then what the fix costs.</p>
+
+    <div class="card">
+      <h3>A campaign delays every login code by an hour</h3>
+      <p class="label">What goes wrong</p>
+      <ul>
+        <li><code>20:00</code>: the marketing tool puts <span class="num">2,000,000</span> SMS into the one shared queue.</li>
+        <li>Both providers together take <span class="num">500</span> SMS per second.</li>
+        <li><code>20:01</code>: a user asks for a login code. It sits behind about <span class="num">1,970,000</span> messages.</li>
+        <li>It waits <span class="num">1,970,000 ÷ 500 ≈ 3,900 s</span>, about <span class="num">65</span> minutes. The code expired after <span class="num">3</span>.</li>
+      </ul>
+      <p class="label">Fix</p>
+      <ul>
+        <li>Three Kafka topics, <code>notify.otp</code>, <code>notify.tx</code> and <code>notify.bulk</code>, each read by its own group of sender workers. Kafka reads a topic in order and has no priority inside it, so priority has to come from separate topics.</li>
+        <li>Provider capacity is shared through a per-provider rate limit. Code and transactional workers may use all <span class="num">500</span> SMS/s. Bulk workers may use at most <span class="num">150</span>, and only what the others leave free.</li>
+        <li>Every job carries <code>expires_at</code>. A code job older than <span class="num">120 s</span> is dropped: a code that arrives with under a minute left is not worth paying for, and the user has already pressed "send again".</li>
+        <li>Alert when the oldest unsent code job is older than <span class="num">3 s</span>.</li>
+      </ul>
+      <p class="label">What it costs</p>
+      <ul>
+        <li>The campaign takes <span class="num">3.7</span> hours instead of <span class="num">1.1</span>, so it must start earlier.</li>
+        <li>Most of the time about <span class="num">350</span> SMS/s of capacity sits unused, kept for code peaks such as a sale day (<span class="num">250 / s</span>).</li>
+        <li>Three groups of workers to deploy and watch instead of one.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>Provider A answers <code>200 OK</code>, but the SMS never arrive</h3>
+      <p class="label">What goes wrong</p>
+      <ul>
+        <li><code>14:00</code>: provider A loses its link to one mobile operator, the numbers starting <code>+998 93</code>.</li>
+        <li>A's API still answers <code>200 OK</code> in <span class="num">80 ms</span> to every request, and its health check URL is green.</li>
+        <li>In <span class="num">20</span> minutes, <span class="num">6,000</span> codes go to those numbers and <span class="num">4,200</span> never arrive. <span class="num">4,200</span> people cannot log in, and nothing in our monitoring is red.</li>
+      </ul>
+      <p class="label">Fix</p>
+      <ul>
+        <li>Judge providers by results, not by HTTP answers. Every minute, per provider and per number prefix, compute two rates:
+          <ul>
+            <li>the share of SMS with a "delivered" report within <span class="num">30 s</span> (normal: <span class="num">92%</span>);</li>
+            <li>the share of codes that users typed in correctly (normal: <span class="num">75%</span>). This one does not depend on the provider's reports being true.</li>
+          </ul>
+        </li>
+        <li>If either rate falls below half of its normal level for <span class="num">2</span> minutes in a row, with at least <span class="num">100</span> messages, the router moves that prefix to provider B.</li>
+        <li>A circuit breaker (a switch that stops traffic to a failing dependency and later lets a few test messages through) keeps <span class="num">2%</span> of that prefix on A, to see when it recovers.</li>
+        <li>B gets <span class="num">30%</span> of traffic every day, so we know it works before we need it.</li>
+        <li>With this rule the switch happens about <span class="num">2.5</span> minutes after the problem starts, so about <span class="num">500</span> codes are lost instead of <span class="num">4,200</span>. Users who press "send again" in those minutes are sent through B.</li>
+      </ul>
+      <p class="label">What it costs</p>
+      <ul>
+        <li>A small prefix has few messages per minute, so its rates jump around. The <span class="num">100</span>-message minimum makes detection there slower, up to <span class="num">5</span> minutes.</li>
+        <li>During a switch, B carries everything. Its <span class="num">200</span> SMS/s covers the code peak of <span class="num">50 / s</span> but not a campaign, so bulk pauses.</li>
+        <li>B may cost <span class="num">10%</span> more per SMS.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>Delivery reports arrive late, early, or never</h3>
+      <p class="label">What goes wrong</p>
+      <ul>
+        <li><code>10:00:05</code>: an SMS goes out through A. <span class="num">90%</span> of reports arrive within <span class="num">10 s</span>.</li>
+        <li><span class="num">5%</span> arrive <span class="num">1–6</span> hours later: the phone was off and the operator kept retrying.</li>
+        <li><span class="num">2%</span> never arrive.</li>
+        <li>Some reports arrive <span class="num">40 ms</span> after the send call, before our worker has saved A's message id. The receiver finds no matching row and throws the report away.</li>
+      </ul>
+      <p class="label">Fix</p>
+      <ul>
+        <li>Save the message row with our own <code>msg_id</code> before calling the provider, and pass <code>msg_id</code> as the client reference when the provider supports it.</li>
+        <li>Match reports by <code>(provider, provider_msg_id)</code>. If no row matches yet, keep the report in <code>pending_dlr</code> for <span class="num">10</span> minutes and try to match it again.</li>
+        <li>Status only moves forward: <code>queued → sent → delivered | failed | expired</code>. A late "delivered" for an expired code is recorded but starts nothing.</li>
+        <li>Health rates use only messages sent <span class="num">30–120 s</span> ago, so reports that have not arrived yet do not look like failures.</li>
+        <li>A daily job marks messages with no report after <span class="num">72 h</span> as <code>unknown</code>.</li>
+      </ul>
+      <p class="label">What it costs</p>
+      <ul>
+        <li>One more table and a matching job.</li>
+        <li>Health rates are about <span class="num">30 s</span> behind reality.</li>
+        <li>Some providers bill for every SMS sent, not delivered, so <code>unknown</code> messages must be compared with their invoices once a month.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>The user presses "send again" four times</h3>
+      <p class="label">What goes wrong</p>
+      <ul>
+        <li><code>09:00:00</code>: code 1 is sent. It is slow.</li>
+        <li><code>09:00:05</code>, <code>:10</code>, <code>:15</code>, <code>:20</code>: the user presses "send again" four times. Four more SMS and four new codes: <span class="num">5×</span> the cost.</li>
+        <li><code>09:00:30</code>: code 1 arrives last. The user types it, and it fails, because each new code cancelled the one before.</li>
+      </ul>
+      <p class="label">Fix</p>
+      <ul>
+        <li>Cooldown: <code>SET otp:resend:998901234567 otp_8Kq2 NX EX 60</code>. <code>NX</code> means "only if the key does not exist", so a second press within <span class="num">60 s</span> sends nothing, and the app shows a countdown.</li>
+        <li>A double tap that sends two requests <span class="num">200 ms</span> apart: the second finds the cooldown key and gets the same <code>otp_id</code> back. One SMS.</li>
+        <li>A resend after the cooldown makes a new code, but earlier codes keep working until their own <span class="num">3</span> minutes end. Whichever SMS arrives first works.</li>
+        <li>The resend goes through the other provider: code 1 went through A, so code 2 goes through B.</li>
+        <li>Limits: <span class="num">5</span> codes per phone per hour, <span class="num">10</span> per day, <span class="num">20</span> per IP per <span class="num">10</span> minutes.</li>
+      </ul>
+      <p class="label">What it costs</p>
+      <ul>
+        <li>A user whose SMS is truly lost waits <span class="num">60 s</span>; the countdown must say so clearly.</li>
+        <li>Up to <span class="num">3</span> live codes triple a guesser's chance: <span class="num">15</span> in <span class="num">1,000,000</span> instead of <span class="num">5</span>. Still very small.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3>Bots send <span class="num">50,000</span> codes to foreign premium numbers</h3>
+      <p class="label">What goes wrong</p>
+      <ul>
+        <li><code>02:00</code>: bots on <span class="num">3,000</span> IP addresses request login codes for <span class="num">50,000</span> different numbers in two foreign country codes.</li>
+        <li>Each SMS costs <span class="num">$0.25</span> instead of <span class="num">$0.005</span>. The owners of those number ranges receive part of that money, which is why the bots do it.</li>
+        <li>Per-phone limits do not help: each number is used once. Per-IP limits do not help: about <span class="num">17</span> requests per IP.</li>
+        <li>By <code>06:00</code>: <span class="num">50,000 × $0.25 = $12,500</span> spent, and no real user helped.</li>
+      </ul>
+      <p class="label">Fix</p>
+      <ul>
+        <li>Login codes go only to +998 numbers by default. Other country codes need an allow-list entry and an hourly budget, for example <span class="num">100</span> codes per hour per country code.</li>
+        <li>Watch the verify rate per country code: normal <span class="num">70%</span>, during fraud about <span class="num">1%</span>. Below <span class="num">10%</span> over <span class="num">200</span> codes, block that country code and alert the on-call engineer.</li>
+        <li>A spend limit: if SMS cost this hour is <span class="num">3×</span> the same hour last week, stop all sends to non-+998 numbers.</li>
+        <li>Before sending, check that the request comes from our real app on a real phone (Play Integrity on Android, App Attest on iOS), or show a CAPTCHA, a picture test that bots find hard.</li>
+      </ul>
+      <p class="label">What it costs</p>
+      <ul>
+        <li>Real users with foreign numbers, such as students abroad, get extra steps or must contact support.</li>
+        <li>The app check adds a call to Google or Apple and does not work on some old phones, so the CAPTCHA stays as the fallback.</li>
+      </ul>
+    </div>
+
+    <p class="trap"><b>Common mistake:</b> treating the provider's <code>200 OK</code> as "delivered". It only means the provider accepted the message. Failover, health and cost per code must be based on delivery reports and on how many codes users actually type in.</p>
+  </section>
+
+  <section id="trade">
+    <h2><span class="no">06</span>Trade-offs</h2>
+    <div class="tbl"><table>
+      <thead><tr><th>Decision</th><th>Chosen</th><th>Alternative</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td>Code storage</td><td>HMAC of each code in Redis, <span class="num">180 s</span> expiry</td><td>Plain code in Postgres</td><td>There are only <span class="num">1,000,000</span> codes, so anything less than a keyed hash leaks them. The TTL removes old codes without a cleanup job.</td></tr>
+        <tr><td>Priority</td><td>Three topics with separate workers and a capped bulk rate</td><td>One queue with a priority field</td><td>A Kafka topic is read in order, so a priority field inside it does nothing. Separate topics mean a code never waits behind <span class="num">2,000,000</span> campaign messages.</td></tr>
+        <tr><td>Provider routing</td><td>Weighted split <span class="num">70 / 30</span> by live delivery rate</td><td>Main provider with an idle backup</td><td>An idle backup may be broken on the day you need it. Daily traffic proves B works and gives a normal level to compare against.</td></tr>
+        <tr><td>Health signal</td><td>Delivered-within-<span class="num">30 s</span> rate and code verify rate</td><td>HTTP status and the provider's health check URL</td><td>Providers answer <code>200 OK</code> while SMS are lost. Users typing in codes cannot be faked by the provider.</td></tr>
+        <tr><td>Resend</td><td>New code, earlier codes stay valid, other provider, <span class="num">60 s</span> cooldown</td><td>New code that cancels the old one</td><td>Whichever SMS arrives first works. Cancelling makes a late first SMS useless and creates support calls.</td></tr>
+        <tr><td>Transactional channel</td><td>Push first; SMS only if important and not received in <span class="num">2</span> minutes</td><td>SMS always</td><td><span class="num">5.7 M</span> pushes a day would cost about <span class="num">$28,500</span> a day as SMS.</td></tr>
+        <tr><td>Foreign numbers</td><td>Off by default for codes; allow-list with an hourly budget</td><td>Open to every country</td><td>Removes most of the SMS pumping risk; few real users sign in with a foreign number.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="follow">
+    <h2><span class="no">07</span>Follow-up questions</h2>
+    <div class="qa">
+      <details><summary>"What if both providers are down at the same time?"</summary><div>
+        <p>Keep a third provider on a small contract with <span class="num">5%</span> of daily traffic, so it is known to work.</p>
+        <p>If the user has another logged-in device, show the code there as a push or in-app message.</p>
+        <p>The app shows "SMS is delayed, try again in 2 minutes" instead of an endless spinner.</p>
+        <p>Alert the on-call engineer when the oldest unsent code is older than <span class="num">10 s</span>.</p>
+      </div></details>
+      <details><summary>"Why not let the SMS provider generate and check the code?"</summary><div>
+        <p>Some providers offer this. The code then lives inside provider A.</p>
+        <p>If A breaks halfway, provider B cannot check A's code, so failover means a new code and a confused user.</p>
+        <p>You also lose the verify rate, your best signal for both fraud and provider health.</p>
+      </div></details>
+      <details><summary>"How do you send 2,000,000 SMS between 10:00 and 20:00 without hurting codes?"</summary><div>
+        <p>The campaign is expanded in pages of <span class="num">10,000</span> users, checked against preferences, and written to <code>notify.bulk</code>.</p>
+        <p>Bulk workers send at most <span class="num">150 / s</span>: <span class="num">2,000,000 ÷ 150 ≈ 3.7</span> hours.</p>
+        <p>On a sale day, codes need up to <span class="num">250 / s</span>, and bulk automatically gets only what is left.</p>
+        <p>At <code>20:00</code>, unsent jobs are dropped and reported, never sent at night.</p>
+      </div></details>
+      <details><summary>"How do you know failover works before a real outage?"</summary><div>
+        <p>Test SIM cards on each mobile operator receive a test code every minute through each provider. We measure the time from send to arrival.</p>
+        <p>Once a month, during low traffic, set A's weight to <span class="num">0</span> for <span class="num">10</span> minutes in production and watch the numbers.</p>
+        <p>B already carries <span class="num">30%</span> every day, so the drill tests the switch itself, not B.</p>
+      </div></details>
+      <details><summary>"What happens to codes if Redis restarts?"</summary><div>
+        <p>They are lost, and the user presses "send again". Codes live <span class="num">3</span> minutes, so losing them is cheap.</p>
+        <p>Run Redis with a replica; a failover loses at most a few seconds of writes.</p>
+        <p>Limit counters are lost too, so for a few minutes a phone may get one or two extra codes. Acceptable.</p>
+      </div></details>
+      <details><summary>"How do you make sure one event does not produce two SMS?"</summary><div>
+        <p>Kafka can deliver the same event twice, for example after a worker crash.</p>
+        <p>Before sending, the worker runs <code>SET dedup:order-77812-shipped msg_51 NX EX 86400</code>. If the key already exists, the event is skipped.</p>
+        <p>One small gap remains: a crash right after the provider call and before the status is saved. We pass our <code>msg_id</code> as the client reference, so providers that support it drop the repeat.</p>
+      </div></details>
+      <details><summary>"How do you keep codes out of logs?"</summary><div>
+        <p>Logs and the <code>messages</code> table store the template name and its values with the code replaced by <code>******</code>.</p>
+        <p>Only the sender worker sees the plain code, in memory, while it calls the provider.</p>
+        <p>Provider dashboards show the SMS text, so access to them is limited to a few people.</p>
+      </div></details>
+    </div>
+  </section>
+
+  <section id="listen">
+    <h2><span class="no">08</span>What the interviewer listens for</h2>
+    <ul class="check">
+      <li>You asked for delivery targets and volumes first, and noticed that codes are small but urgent while campaigns are large but can wait.</li>
+      <li>You kept codes away from campaigns with separate topics and reserved provider capacity, and showed the delay with numbers.</li>
+      <li>You stored only a keyed hash of the code, with an expiry, an attempt limit, single use, and an atomic check.</li>
+      <li>You judged providers by delivery reports and by how many codes users type in, not by <code>200 OK</code>.</li>
+      <li>You knew that reports come late or never, and made status updates safe to repeat and only moving forward.</li>
+      <li>You treated SMS as money: limits per phone, IP and country code, spend alerts, and a plan against SMS pumping.</li>
+      <li>You mentioned SMS length: Cyrillic, or one <code>‘</code> in Uzbek text, cuts an SMS from <span class="num">160</span> to <span class="num">70</span> characters.</li>
+      <li>You designed "send again" for the user: a cooldown, earlier codes still valid, and the other provider.</li>
+    </ul>
+  </section>
+
+  <footer>Numbers on this page are assumptions for the interview, not figures from any company.</footer>
+</div>
+
+<script>
+(() => {
+  // Each step: a title, short lines of text, and the node/edge ids to light up.
+  const STEPS = [
+    { title: "The user asks for a code", ids: ["n-app", "e-app-api", "n-api"],
+      lines: ["Phone <code>+998 90 123 45 67</code> taps <b>Get code</b>.",
+              "The API checks the limits: <span class=\"num\">5</span> codes per phone per hour, <span class=\"num\">20</span> per IP per <span class=\"num\">10</span> minutes, and no code in the last <span class=\"num\">60 s</span>."] },
+    { title: "Store a hash of the code, not the code", ids: ["n-api", "e-api-redis", "n-redis"],
+      lines: ["The code <code>482913</code> comes from a cryptographic random generator.",
+              "Redis keeps only its HMAC, its expiry time and <code>attempts = 0</code>. The key's TTL is <span class=\"num\">180 s</span>."] },
+    { title: "The code job goes to its own topic", ids: ["n-api", "e-api-queue", "n-queue"],
+      lines: ["The job is written to <code>notify.otp</code>.",
+              "Campaign messages wait on <code>notify.bulk</code>, so <span class=\"num\">2,000,000</span> of them are never in front of a code."] },
+    { title: "Other services publish events", ids: ["n-svc", "e-svc-queue", "n-queue"],
+      lines: ["Order updates go to <code>notify.tx</code>; the sale campaign goes to <code>notify.bulk</code>.",
+              "Each event carries an idempotency key, so an event delivered twice sends nothing new."] },
+    { title: "The sender takes codes first and picks a provider", ids: ["n-queue", "e-queue-worker", "n-worker", "e-worker-redis", "n-redis"],
+      lines: ["Code workers may use all <span class=\"num\">500</span> SMS/s; bulk workers at most <span class=\"num\">150</span>.",
+              "The router reads each provider's delivery rate for the <code>+998 90</code> prefix and splits traffic <span class=\"num\">70 / 30</span>."] },
+    { title: "Provider A sends the SMS", ids: ["n-worker", "e-worker-provA", "n-provA"],
+      lines: ["The text is in the user's language: <code>Kirish kodi: 482913. ...</code>",
+              "Provider A answers <code>200 OK</code>. That means accepted, not delivered."] },
+    { title: "The delivery report comes back later", ids: ["n-provA", "e-provA-dlr", "n-dlr", "e-dlr-redis", "n-redis"],
+      lines: ["Most reports arrive in <span class=\"num\">2–10 s</span>; some arrive hours later, some never.",
+              "The receiver updates the message status and adds to provider A's delivery counts for this minute."] },
+    { title: "A notification goes by push first", ids: ["n-worker", "e-worker-push", "n-push"],
+      lines: ["\"Order shipped\" goes to FCM or APNs, at almost no cost.",
+              "A dead token (<code>UNREGISTERED</code> or <code>410</code>) is marked invalid; an important message then goes by SMS."] },
+    { title: "Failure: provider A stops delivering", ids: ["n-provA", "e-provA-dlr", "n-dlr", "e-dlr-redis", "n-redis"],
+      lines: ["<code>14:00</code>: A still answers <code>200 OK</code>, but delivered-within-<span class=\"num\">30 s</span> for <code>+998 93</code> falls from <span class=\"num\">92%</span> to <span class=\"num\">30%</span>.",
+              "Two bad minutes in a row, with at least <span class=\"num\">100</span> messages: A is marked unhealthy for that prefix."] },
+    { title: "Failure: traffic moves to provider B", ids: ["n-worker", "e-worker-provB", "n-provB", "e-provB-dlr", "n-dlr"],
+      lines: ["The router sends that prefix to B. A user who presses \"send again\" gets the new code through B.",
+              "<span class=\"num\">2%</span> still goes to A as a test. After <span class=\"num\">5</span> normal minutes the <span class=\"num\">70 / 30</span> split returns. Bulk pauses while B carries everything."] },
+  ];
+
+  const $ = id => document.getElementById(id);
+  const fig = $("diagram");
+  let step = 0; // 0 = overview, everything visible
+
+  function render() {
+    fig.classList.toggle("stepping", step > 0);
+    fig.querySelectorAll(".on").forEach(el => el.classList.remove("on"));
+    if (step === 0) {
+      $("s-title").textContent = "Overview";
+      $("s-body").innerHTML = "<li>All parts at once. Press <b>Next</b> to follow one request.</li>";
+    } else {
+      const s = STEPS[step - 1];
+      s.ids.forEach(id => { const el = document.getElementById(id); if (el) el.classList.add("on"); });
+      $("s-title").textContent = s.title;
+      $("s-body").innerHTML = s.lines.map(l => `<li>${l}</li>`).join("");
+    }
+    $("s-count").textContent = `Step ${step} of ${STEPS.length}`;
+    $("s-back").disabled = step === 0;
+    $("s-reset").disabled = step === 0;
+    $("s-next").disabled = step === STEPS.length;
+  }
+  const go = to => { step = Math.max(0, Math.min(STEPS.length, to)); render(); };
+  $("s-next").addEventListener("click", () => go(step + 1));
+  $("s-back").addEventListener("click", () => go(step - 1));
+  $("s-reset").addEventListener("click", () => go(0));
+  document.addEventListener("keydown", e => {
+    if (e.target.closest("input, select, textarea, summary")) return;
+    if (e.key === "ArrowRight") go(step + 1);
+    if (e.key === "ArrowLeft") go(step - 1);
+  });
+  render();
+})();
+</script>

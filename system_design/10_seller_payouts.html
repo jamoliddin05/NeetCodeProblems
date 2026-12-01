@@ -1,0 +1,606 @@
+<title>Marketplace Seller Payouts</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@600;700&family=Source+Sans+3:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+  /* Layout: a design doc read top to bottom in interview order; one architecture figure with a step-through of the main request path is the centrepiece. */
+  :root {
+    --bg: #F3F5F7;
+    --panel: #FFFFFF;
+    --ink: #15202B;
+    --muted: #5B6875;
+    --rule: #D8DEE4;
+    --node: #FFFFFF;
+    --store: #E8F0F6;
+    --accent: #0F6E8C;
+    --accent-soft: #DDEFF5;
+    --warn: #A35409;
+    --warn-soft: #FBEBD9;
+    --bad: #B4232C;
+    --good: #1F7A4D;
+    --display: "Schibsted Grotesk", "Avenir Next", system-ui, sans-serif;
+    --body: "Source Sans 3", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0F1418; --panel: #161D23; --ink: #E2E8EE; --muted: #93A1AE; --rule: #27313A;
+      --node: #1B242C; --store: #1A2A36; --accent: #4FB3D4; --accent-soft: #163543;
+      --warn: #F0A44B; --warn-soft: #3A2A16; --bad: #F07178; --good: #5FCB9F;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0F1418; --panel: #161D23; --ink: #E2E8EE; --muted: #93A1AE; --rule: #27313A;
+    --node: #1B242C; --store: #1A2A36; --accent: #4FB3D4; --accent-soft: #163543;
+    --warn: #F0A44B; --warn-soft: #3A2A16; --bad: #F07178; --good: #5FCB9F;
+    color-scheme: dark;
+  }
+
+  body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 17px; line-height: 1.6; }
+  .wrap {
+    max-width: 980px; margin: 0 auto;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 36px 80px;
+    display: grid; gap: 40px;
+  }
+  header { display: grid; gap: 12px; }
+  .eyebrow { margin: 0; font: 600 12px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  h1 { margin: 0; font: 700 clamp(30px, 5vw, 46px)/1.08 var(--display); text-wrap: balance; }
+  h2 { margin: 0; font: 700 24px/1.2 var(--display); text-wrap: balance; display: flex; gap: 12px; align-items: baseline; }
+  h2 .no { font: 600 13px var(--mono); color: var(--accent); }
+  h3 { margin: 0; font: 600 18px/1.3 var(--display); }
+  p { margin: 0; }
+  code, .num { font-family: var(--mono); font-size: .88em; font-variant-numeric: tabular-nums slashed-zero; }
+  a { color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .ask { margin: 0; padding: 14px 18px; background: var(--panel); border: 1px solid var(--rule); border-left: 4px solid var(--accent); border-radius: 0 8px 8px 0; font-size: 19px; max-width: 70ch; }
+  .ask b { font-weight: 600; }
+  .fits { color: var(--muted); max-width: 70ch; }
+
+  /* interview clock: the order and the minutes are real information */
+  .clock { display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); gap: 4px; }
+  .clock a { display: grid; gap: 2px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; text-decoration: none; color: var(--ink); min-width: 0; }
+  .clock .min { font: 600 12px var(--mono); color: var(--accent); }
+  .clock .lbl { font-size: 14px; line-height: 1.25; }
+  @media (max-width: 640px) { .clock { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+  section { display: grid; gap: 16px; scroll-margin-top: 16px; }
+  section > p, section > ul, section > ol, .prose { max-width: 72ch; }
+  ul, ol { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
+
+  .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  @media (max-width: 720px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+  .card { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 16px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+  .card h3 { font-size: 16px; }
+  .label { font: 600 12px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+
+  .tbl { overflow-x: auto; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; min-width: 560px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  th { font: 600 12px var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); background: var(--bg); }
+  td.n { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  pre { margin: 0; padding: 14px 16px; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; overflow-x: auto; font: 14px/1.55 var(--mono); }
+  pre .c { color: var(--muted); }
+
+  .note { padding: 12px 14px; border-radius: 8px; background: var(--accent-soft); max-width: 72ch; }
+  .trap { padding: 12px 14px; border-radius: 8px; background: var(--warn-soft); max-width: 72ch; }
+  .trap b { color: var(--warn); }
+
+  /* architecture figure + stepper */
+  figure { margin: 0; display: grid; gap: 10px; }
+  .diagram { overflow-x: auto; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 12px; }
+  .diagram svg { display: block; width: 100%; min-width: 760px; height: auto; color: var(--ink); }
+  figcaption { font-size: 15px; color: var(--muted); max-width: 72ch; }
+  svg text { font-family: var(--body); font-size: 13px; fill: currentColor; }
+  svg .node rect { fill: var(--node); stroke: currentColor; stroke-width: 1.2; }
+  svg .node.store rect { fill: var(--store); }
+  svg .node.ext rect { stroke-dasharray: 5 4; }
+  svg .node .sub { font-size: 11px; fill: var(--muted); }
+  svg .edge path { fill: none; stroke: currentColor; stroke-width: 1.3; marker-end: url(#arr); }
+  svg .edge text { font-size: 11.5px; fill: var(--muted); }
+  svg .edge.async path { stroke-dasharray: 6 4; }
+  svg .zone { fill: none; stroke: var(--rule); stroke-width: 1; stroke-dasharray: 3 3; }
+  svg .zone-label { font: 600 11px var(--mono); fill: var(--muted); letter-spacing: .05em; }
+  svg #arr path { fill: currentColor; }
+  svg #arr-on path { fill: var(--accent); }
+  .stepping svg .node, .stepping svg .edge { opacity: .25; transition: opacity .2s; }
+  .stepping svg .on { opacity: 1; }
+  svg .node.on rect { stroke: var(--accent); stroke-width: 2.4; }
+  svg .edge.on path { stroke: var(--accent); stroke-width: 2.2; marker-end: url(#arr-on); }
+  svg .edge.on text { fill: var(--accent); font-weight: 600; }
+  @media (prefers-reduced-motion: reduce) { .stepping svg .node, .stepping svg .edge { transition: none; } }
+
+  .stepper { display: grid; gap: 10px; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 14px 16px; }
+  .stepper .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .stepper .count { font: 13px var(--mono); color: var(--muted); }
+  .stepper h3 { font-size: 17px; }
+  .stepper ul { max-width: 72ch; }
+  button {
+    font: 600 14px var(--body); color: var(--ink); background: var(--panel);
+    border: 1px solid var(--rule); border-radius: 6px; padding: 7px 14px; cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--panel); }
+
+  details { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 16px; }
+  details > summary { cursor: pointer; font-weight: 600; }
+  details[open] > summary { margin-bottom: 8px; }
+  details > div { display: grid; gap: 8px; max-width: 72ch; }
+  .qa { display: grid; gap: 8px; }
+
+  .check { list-style: none; padding: 0; }
+  .check li { padding-left: 26px; position: relative; }
+  .check li::before { content: ""; position: absolute; left: 2px; top: .45em; width: 12px; height: 7px; border-left: 2px solid var(--good); border-bottom: 2px solid var(--good); transform: rotate(-45deg); }
+
+  footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--rule); padding-top: 16px; }
+</style>
+
+<div class="wrap">
+  <header>
+    <p class="eyebrow">System design · 10 of 10</p>
+    <h1>Design seller payouts for a marketplace</h1>
+    <p class="ask"><b>The interviewer says:</b> "Design how a marketplace pays its sellers. Every day, for every seller, work out what they earned from delivered orders minus commission, returns and fees, and send the money to their bank account."</p>
+    <p class="fits">Any marketplace where independent sellers list their goods, such as Uzum Market, has to calculate and send these payments.</p>
+  </header>
+
+  <!-- Interview clock: links to the sections below, minutes for a 45-minute round. Keep 5 entries. -->
+  <nav class="clock" aria-label="How to spend 45 minutes" style="--n:5">
+    <a href="#req"><span class="min">5 min</span><span class="lbl">Requirements</span></a>
+    <a href="#est"><span class="min">4 min</span><span class="lbl">Estimates</span></a>
+    <a href="#api"><span class="min">9 min</span><span class="lbl">API and data</span></a>
+    <a href="#arch"><span class="min">10 min</span><span class="lbl">Architecture</span></a>
+    <a href="#deep"><span class="min">17 min</span><span class="lbl">Deep dives</span></a>
+  </nav>
+
+  <section id="req">
+    <h2><span class="no">01</span>Requirements</h2>
+    <p>Ask these before drawing anything. Each answer changes the design.</p>
+    <ul>
+      <li><b>When does money become the seller's: at delivery, or after the return window?</b> At delivery, every later return pulls money back from a seller who was already paid. After the window, sellers wait longer. Assume delivery plus a <span class="num">10</span>-day return window.</li>
+      <li><b>How often are sellers paid, and is there a minimum?</b> Daily means one transfer per seller per day. A minimum avoids bank fees on tiny transfers. Assume daily at <span class="num">06:00</span>, minimum <span class="num">50,000</span> UZS.</li>
+      <li><b>Is commission a percent per category, and can it change?</b> If rates change, the rate must be saved on each order line when it is sold, not looked up at payout time.</li>
+      <li><b>Who pays for returns, delivery and penalties, and can a balance go negative?</b> If it can, the system must carry a negative balance forward and take it from future sales.</li>
+      <li><b>How does money leave: one bank's API, or payment files?</b> An API gives a status per transfer within minutes. Files give a status the next day. Both need a plan for "we do not know whether it went".</li>
+      <li><b>Do sellers check each payout line by line?</b> If yes, every payout must link to the exact entries it paid. Assume yes; support and audits need it too.</li>
+    </ul>
+    <div class="cols">
+      <div class="card"><h3>Functional</h3><ul>
+        <li>Record every money event for each order line: sale, commission, delivery fee, return, refund, penalty, manual correction.</li>
+        <li>Make a line's money payable after delivery plus the return window.</li>
+        <li>Every day at <span class="num">06:00</span>, pay each seller whose payable balance is at least <span class="num">50,000</span> UZS to their bank account.</li>
+        <li>Carry negative balances forward. Never send a zero or negative transfer.</li>
+        <li>Show sellers their balance and which lines each payout covered.</li>
+        <li>Reconcile: match every payout with a line in the bank statement, and every statement line with a payout.</li>
+      </ul></div>
+      <div class="card"><h3>Non-functional</h3><ul>
+        <li>No tiyin lost and none paid twice. A crash at any point can be re-run safely.</li>
+        <li>Money is integer tiyin in <code>BIGINT</code>: <span class="num">1</span> UZS = <span class="num">100</span> tiyin. No floats anywhere.</li>
+        <li>Ledger entries are never updated or deleted. Corrections are new entries.</li>
+        <li>All transfers are sent by <span class="num">09:00</span>, so transfers to other banks arrive the same business day.</li>
+        <li>The seller's balance page loads in under <span class="num">300 ms</span>.</li>
+      </ul></div>
+    </div>
+  </section>
+
+  <section id="est">
+    <h2><span class="no">02</span>Estimates</h2>
+    <p>All numbers are assumptions you say out loud. Round them; the point is the order of magnitude.</p>
+    <div class="tbl"><table>
+      <thead><tr><th>Quantity</th><th>Assumption</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><td>Active sellers</td><td><span class="num">40,000</span></td><td class="n">40,000 balances per run</td></tr>
+        <tr><td>Order lines delivered per day</td><td><span class="num">1,000,000</span>: about <span class="num">2.7%</span> of Uzbekistan's <span class="num">37</span> million people receive one item a day</td><td class="n">~12 / s, peak ~40 / s</td></tr>
+        <tr><td>Money through the marketplace</td><td>Average line <span class="num">100,000</span> UZS</td><td class="n">100 billion UZS / day</td></tr>
+        <tr><td>Commission</td><td><span class="num">12%</span> on average</td><td class="n">88 billion UZS / day to sellers</td></tr>
+        <tr><td>Money waiting in pending</td><td><span class="num">11</span> days × <span class="num">88</span> billion UZS</td><td class="n">~970 billion UZS</td></tr>
+        <tr><td>Ledger entries</td><td><span class="num">6</span> per line (<span class="num">4</span> at delivery, <span class="num">2</span> at release), plus returns and payouts</td><td class="n">~6.3 million / day, ~73 / s</td></tr>
+        <tr><td>Ledger storage</td><td>~<span class="num">250</span> bytes per row with indexes</td><td class="n">~1.6 GB / day, ~575 GB / year</td></tr>
+        <tr><td>Payouts per day</td><td><span class="num">60%</span> of sellers are above the minimum</td><td class="n">24,000, average ~3.7 million UZS</td></tr>
+        <tr><td>Sending time</td><td>Bank API allows <span class="num">20</span> calls / s</td><td class="n">~20 minutes</td></tr>
+        <tr><td>Largest sum we store</td><td>A year of seller money: <span class="num">365 × 88</span> billion UZS</td><td class="n">3.2 × 10<sup>15</sup> tiyin</td></tr>
+      </tbody>
+    </table></div>
+    <p class="note">This is small for Postgres: ~<span class="num">73</span> rows per second, and the largest sum fits easily in <code>BIGINT</code> (max <span class="num">9.2 × 10<sup>18</sup></span>). The hard parts are exact amounts and runs that are safe to repeat, not scale. Split the entries table into one partition per month, so a year is <span class="num">12</span> partitions of ~<span class="num">48 GB</span>.</p>
+  </section>
+
+  <section id="api">
+    <h2><span class="no">03</span>API and data model</h2>
+    <p><b>Double-entry</b> means every money movement is written as at least two entries: one takes money out of an account, one puts the same amount into another. The entries of one movement add up to zero, so money can only move, never appear or vanish. A <b>journal</b> is one movement, such as "line <code>88120031</code> delivered"; its <b>postings</b> are the entries, one per account.</p>
+    <p>Each seller has two accounts: <code>pending</code> (earned, but the buyer can still return the item) and <code>payable</code> (ready to be paid). Money sent to the bank but not yet seen on the statement sits in <code>payouts:in_transit</code>. Accounts that start with <code>ext:</code> stand for the outside world, such as sellers' banks.</p>
+    <p>An <b>idempotency key</b> is a unique id sent with a request so that a repeat of the same request is recognised and not applied twice. Here it is <code>source_ref</code> for journals and <code>payout_id</code> for transfers.</p>
+<pre><span class="c"># The order service records a money event. The same source_ref twice makes one journal.</span>
+POST /internal/ledger/journals
+  {"source_ref": "delivered:88120031", "type": "line_delivered",
+   "order_line_id": 88120031, "seller_id": 5521, "payable_at": "2026-11-25",
+   "postings": [
+     {"account": "buyers:paid",         "amount_tiyin": -14990000},
+     {"account": "seller:5521:pending", "amount_tiyin":  12691200},
+     {"account": "mp:commission",       "amount_tiyin":   1798800},
+     {"account": "mp:delivery_fees",    "amount_tiyin":    500000}]}
+  →  201 {"journal_id": 700123311}
+  →  200 {"journal_id": 700123311}         <span class="c"># same source_ref seen before</span>
+  →  422 {"error": "postings_do_not_sum_to_zero"}
+
+<span class="c"># Start or continue the run for one business date. Safe to call again.
+# The cut-off is the last posting id the run includes; it is fixed when the run starts.</span>
+POST /internal/payout-runs      {"business_date": "2026-11-25"}
+  →  200 {"run_id": "pr_2026-11-25", "cutoff_posting_id": 9120553001,
+          "payouts": 23980, "sent": 12001, "unknown": 3}
+
+<span class="c"># Seller cabinet</span>
+GET /v1/sellers/5521/balance
+  →  200 {"pending_tiyin": 1250400000, "payable_tiyin": 4600000,
+          "next_payout_at": "2026-11-26T06:00:00+05:00"}
+GET /v1/sellers/5521/payouts/po_2026-11-25_5521/lines?cursor=…
+  →  200 {"total_tiyin": 384500000, "next_cursor": "…",
+          "items": [{"order_line_id": 88120031, "type": "line_payable", "amount_tiyin": 12691200}, …]}
+
+<span class="c"># Bank sender to bank. The exact format depends on the bank.</span>
+POST {bank}/transfers
+  {"doc_no": "po_2026-11-25_5521", "amount_tiyin": 384500000,
+   "account": "20208000900123456001", "mfo": "01234", "inn": "301234567",
+   "purpose": "Marketplace payout po_2026-11-25_5521"}
+  →  200 {"bank_ref": "BX-7781203", "status": "accepted"}
+GET  {bank}/transfers?doc_no=po_2026-11-25_5521
+  →  200 {"status": "completed"}     or     404 when the bank never received it</pre>
+    <p>The example line: sold for <span class="num">149,900</span> UZS (<code>14990000</code> tiyin), commission <span class="num">12%</span> = <code>1798800</code>, delivery fee <code>500000</code>, seller's share <code>14990000 − 1798800 − 500000 = 12691200</code> tiyin. The four postings add up to <code>0</code>.</p>
+    <div class="note">
+      <p><b>Why integer tiyin.</b> Two results you can check in Python or JavaScript:</p>
+      <ul>
+        <li><code>1234.10 + 5000.20</code> gives <code>6234.299999999999</code>. A check that the lines add up to the payout fails.</li>
+        <li><span class="num">12.5%</span> commission on <span class="num">10,001.72</span> UZS is exactly <span class="num">1,250.215</span> UZS, which rounds half up to <code>125022</code> tiyin. In floats, <code>10001.72 * 0.125 * 100</code> is <code>125021.49999999999</code>, which rounds to <code>125021</code>. One tiyin off.</li>
+      </ul>
+      <p>Store <code>BIGINT</code> tiyin. Keep rates as integer basis points (<span class="num">1</span> basis point = <span class="num">0.01%</span>, so <span class="num">12.5%</span> is <code>1250</code>). Round once, per line, when the commission is first computed, and store the result: <code>(1000172 * 1250 + 5000) // 10000 = 125022</code>.</p>
+    </div>
+    <div class="tbl"><table>
+      <thead><tr><th>Table</th><th>Columns</th><th>Key / index</th></tr></thead>
+      <tbody>
+        <tr><td><code>accounts</code></td><td><code>account_id, owner_type (seller, marketplace, external), owner_id, kind (pending, payable, in_transit, commission, …)</code></td><td>PK <code>account_id</code>; unique <code>(owner_type, owner_id, kind)</code></td></tr>
+        <tr><td><code>journals</code></td><td><code>journal_id, source_ref, type, reverses_journal_id, created_at</code></td><td>PK <code>journal_id</code>; unique <code>source_ref</code></td></tr>
+        <tr><td><code>postings</code></td><td><code>posting_id, journal_id, account_id, amount_tiyin BIGINT, order_line_id, created_at</code></td><td>PK <code>posting_id</code>; index <code>(account_id, posting_id)</code>; partitioned by month; the app role has no UPDATE or DELETE right</td></tr>
+        <tr><td><code>line_money</code></td><td><code>order_line_id, seller_id, sold_tiyin, commission_rate_bp, commission_tiyin, fee_tiyin, delivered_at, payable_at, state (pending, payable, returned)</code></td><td>PK <code>order_line_id</code>; index <code>(state, payable_at)</code> for the maturity job, which moves money from <code>pending</code> to <code>payable</code> every hour</td></tr>
+        <tr><td><code>account_balances</code></td><td><code>account_id, balance_tiyin, last_posting_id</code></td><td>PK <code>account_id</code>; updated in the same transaction as the postings</td></tr>
+        <tr><td><code>payout_runs</code></td><td><code>run_id, business_date, cutoff_posting_id, status, started_at, finished_at</code></td><td>PK <code>run_id</code>; unique <code>business_date</code></td></tr>
+        <tr><td><code>payouts</code></td><td><code>payout_id, run_id, seller_id, amount_tiyin, bank_account_id, status (created, sending, sent, unknown, completed, returned), bank_ref, last_checked_at</code></td><td>PK <code>payout_id</code>; unique <code>(run_id, seller_id)</code>; index <code>(status, last_checked_at)</code></td></tr>
+        <tr><td><code>payout_items</code></td><td><code>posting_id, payout_id</code></td><td>PK <code>posting_id</code>, so a posting appears in one payout only; index <code>payout_id</code> for the statement</td></tr>
+        <tr><td><code>seller_bank_accounts</code></td><td><code>id, seller_id, account_no CHAR(20), mfo CHAR(5), inn CHAR(9), status, verified_at, active_from</code></td><td>PK <code>id</code>; index <code>seller_id</code>. Uzbek bank accounts have <span class="num">20</span> digits; the bank is named by a <span class="num">5</span>-digit MFO code; <code>inn</code> is the <span class="num">9</span>-digit taxpayer number.</td></tr>
+        <tr><td><code>bank_statement_lines</code></td><td><code>line_id, statement_date, direction, amount_tiyin, doc_no, bank_ref, matched_payout_id</code></td><td>PK <code>line_id</code>; unique <code>bank_ref</code>; index <code>doc_no</code></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="arch">
+    <h2><span class="no">04</span>Architecture</h2>
+    <p>Press <b>Next</b> to follow one order line from delivery to the seller's bank account, then three things that go wrong. Arrow keys work too.</p>
+    <figure>
+      <div class="diagram" id="diagram">
+        <!-- Conventions: every node is <g class="node" id="n-…">, stores add class "store", outside systems add "ext".
+             Every arrow is <g class="edge" id="e-…"> with a <path> and a short <text> label; add class "async" for queues/events.
+             The STEPS script below lists which ids light up at each step. Keep both markers. -->
+        <svg viewBox="0 0 960 510" role="img" aria-label="The order service sends money events to the ledger service, which writes journals to the ledger database. A maturity job and the daily payout run also write there. The bank sender reads new payouts and sends them to the bank. Reconciliation matches the bank statement against the payouts. The seller cabinet reads balances.">
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker>
+            <marker id="arr-on" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker>
+          </defs>
+          <g class="node" id="n-orders"><rect x="24" y="30" width="180" height="56" rx="6"/><text x="114" y="54" text-anchor="middle">Order service</text><text class="sub" x="114" y="71" text-anchor="middle">delivered, returned, refunded</text></g>
+          <g class="node" id="n-ledger"><rect x="24" y="140" width="180" height="56" rx="6"/><text x="114" y="164" text-anchor="middle">Ledger service</text><text class="sub" x="114" y="181" text-anchor="middle">checks sum = 0, drops repeats</text></g>
+          <g class="node" id="n-mature"><rect x="24" y="240" width="180" height="56" rx="6"/><text x="114" y="264" text-anchor="middle">Maturity job</text><text class="sub" x="114" y="281" text-anchor="middle">hourly: pending → payable</text></g>
+          <g class="node" id="n-run"><rect x="24" y="340" width="180" height="56" rx="6"/><text x="114" y="364" text-anchor="middle">Payout run</text><text class="sub" x="114" y="381" text-anchor="middle">06:00 daily, per seller</text></g>
+          <g class="node store" id="n-db"><rect x="324" y="140" width="140" height="346" rx="6"/><text x="394" y="300" text-anchor="middle">Ledger DB</text><text class="sub" x="394" y="317" text-anchor="middle">Postgres</text><text class="sub" x="394" y="332" text-anchor="middle">postings, payouts</text></g>
+          <g class="node ext" id="n-seller"><rect x="564" y="140" width="170" height="56" rx="6"/><text x="649" y="164" text-anchor="middle">Seller cabinet</text><text class="sub" x="649" y="181" text-anchor="middle">balance, statement</text></g>
+          <g class="node" id="n-sender"><rect x="564" y="240" width="170" height="56" rx="6"/><text x="649" y="264" text-anchor="middle">Bank sender</text><text class="sub" x="649" y="281" text-anchor="middle">one transfer per payout</text></g>
+          <g class="node" id="n-recon"><rect x="564" y="430" width="170" height="56" rx="6"/><text x="649" y="454" text-anchor="middle">Reconciliation</text><text class="sub" x="649" y="471" text-anchor="middle">statement vs payouts</text></g>
+          <g class="node ext" id="n-bank"><rect x="834" y="240" width="112" height="246" rx="6"/><text x="890" y="357" text-anchor="middle">Bank</text><text class="sub" x="890" y="374" text-anchor="middle">API and files</text></g>
+
+          <g class="edge async" id="e-orders-ledger"><path d="M114,86 L114,138"/><text x="120" y="116">money events</text></g>
+          <g class="edge" id="e-ledger-db"><path d="M204,168 L322,168"/><text x="263" y="160" text-anchor="middle">journal, one tx</text></g>
+          <g class="edge" id="e-mature-db"><path d="M204,268 L322,268"/><text x="263" y="260" text-anchor="middle">release journals</text></g>
+          <g class="edge" id="e-run-db"><path d="M204,368 L322,368"/><text x="263" y="360" text-anchor="middle">payouts, journals</text></g>
+          <g class="edge" id="e-db-seller"><path d="M464,168 L562,168"/><text x="513" y="160" text-anchor="middle">balance, lines</text></g>
+          <g class="edge" id="e-db-sender"><path d="M464,260 L562,260"/><text x="513" y="252" text-anchor="middle">new payouts</text></g>
+          <g class="edge" id="e-sender-db"><path d="M564,282 L466,282"/><text x="515" y="300" text-anchor="middle">status</text></g>
+          <g class="edge" id="e-sender-bank"><path d="M734,258 L832,258"/><text x="783" y="250" text-anchor="middle">transfer, doc_no</text></g>
+          <g class="edge async" id="e-bank-sender"><path d="M834,282 L736,282"/><text x="785" y="300" text-anchor="middle">status, or none</text></g>
+          <g class="edge async" id="e-bank-recon"><path d="M834,458 L736,458"/><text x="785" y="450" text-anchor="middle">statement file</text></g>
+          <g class="edge" id="e-recon-db"><path d="M564,458 L466,458"/><text x="515" y="450" text-anchor="middle">match, fix</text></g>
+        </svg>
+      </div>
+      <figcaption>Everything that changes money writes to one ledger database. The bank sender never decides amounts; it only sends payout rows that already exist.</figcaption>
+    </figure>
+    <div class="stepper" aria-live="polite">
+      <div class="bar">
+        <button id="s-reset" type="button">Overview</button>
+        <button id="s-back" type="button">Back</button>
+        <button id="s-next" type="button" class="primary">Next</button>
+        <span class="count" id="s-count"></span>
+      </div>
+      <h3 id="s-title"></h3>
+      <ul id="s-body"></ul>
+    </div>
+    <div class="note">
+      <p><b>Daily batch or continuous?</b> Both, for different jobs.</p>
+      <ul>
+        <li>Balances update continuously: every posting changes <code>account_balances</code> in the same transaction, so the cabinet is always current.</li>
+        <li>The decision to pay runs once a day from the postings: <span class="num">24,000</span> transfers instead of up to <span class="num">1,000,000</span> small ones, one statement per day to match, and a fixed cut-off that makes the run repeatable.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="deep">
+    <h2><span class="no">05</span>Deep dives</h2>
+    <p>The parts an interviewer asks about in detail. Each one: the concrete failure, then the fix, then what the fix costs.</p>
+
+    <div class="card">
+      <h3>Paying on the day of delivery</h3>
+      <p class="label">What goes wrong</p>
+      <ul>
+        <li>Line <code>88120031</code> is delivered on <span class="num">14</span> Nov. The seller gets <span class="num">126,912</span> UZS for it on <span class="num">15</span> Nov.</li>
+        <li>The buyer returns it on <span class="num">20</span> Nov, inside the <span class="num">10</span>-day window.</li>
+        <li>Now the seller owes us <span class="num">126,912</span> UZS. With <span class="num">1,000,000</span> lines a day and <span class="num">5%</span> returned, that is <span class="num">50,000</span> lines a day where we chase money we already sent.</li>
+      </ul>
+      <p class="label">Fix</p>
+      <ul>
+        <li>Two accounts per seller: <code>pending</code> and <code>payable</code>. Delivery puts the seller's share in <code>pending</code> and sets <code>payable_at</code> = delivery date + <span class="num">11</span> days: the <span class="num">10</span>-day window plus <span class="num">1</span> day for returns that are recorded late.</li>
+        <li>An hourly maturity job moves lines with state <code>pending</code> and <code>payable_at ≤ now</code> to <code>payable</code>, one release journal per line, <code>source_ref = release:88120031</code>.</li>
+        <li>A return inside the window reverses the <code>pending</code> postings and sets the line to <code>returned</code> in the same transaction. The maturity job skips it.</li>
+        <li>The payout run only ever looks at <code>payable</code>.</li>
+      </ul>
+      <p class="label">What it costs</p>
+      <p>Sellers wait about <span class="num">11</span> days, and ~<span class="num">970</span> billion UZS sits in <code>pending</code>. Some marketplaces offer early payout for a fee; that is a loan to the seller and belongs in a separate product.</p>
+    </div>
+
+    <div class="card">
+      <h3>The run crashes after 9,000 of 24,000 transfers</h3>
+      <p class="label">What goes wrong</p>
+      <ul>
+        <li>The <span class="num">06:00</span> run starts. At <span class="num">06:08</span> a deploy kills the pod. <span class="num">9,000</span> transfers have gone to the bank.</li>
+        <li>A simple run computes "what each seller is owed" and sends it in one loop. Starting it again pays those <span class="num">9,000</span> sellers a second time.</li>
+        <li><span class="num">9,000</span> × ~<span class="num">3.7</span> million UZS ≈ <span class="num">33</span> billion UZS sent twice, most of it hard to get back.</li>
+      </ul>
+      <p class="label">Fix: two phases, each safe to repeat</p>
+      <ul>
+        <li><b>Cut-off.</b> The run saves the highest posting id at <span class="num">06:00</span>, <code>9120553001</code>, in <code>payout_runs</code>. A re-run reuses it, so it computes the same numbers.</li>
+        <li><b>Pay the balance, not the new lines.</b> The amount is the seller's <code>payable</code> balance up to the cut-off. Refunds, carried negatives and postings that committed late are all already in that sum.</li>
+        <li><b>Phase 1, one transaction per seller:</b> insert the payout row, post <code>payable → in_transit</code>, record the covered postings. The unique <code>(run_id, seller_id)</code> stops a second row.</li>
+      </ul>
+<pre>BEGIN;
+INSERT INTO payouts (payout_id, run_id, seller_id, amount_tiyin, bank_account_id, status)
+VALUES ('po_2026-11-25_5521', 'pr_2026-11-25', 5521, 384500000, 7781, 'created')
+ON CONFLICT (run_id, seller_id) DO NOTHING;
+<span class="c">-- 0 rows inserted: this seller was done before the crash, so ROLLBACK and go to the next one.</span>
+<span class="c">-- journal: seller:5521:payable -384500000, payouts:in_transit +384500000</span>
+<span class="c">-- payout_items: the postings this payout covers, for the seller's statement</span>
+COMMIT;</pre>
+      <ul>
+        <li><b>Phase 2:</b> the sender takes rows in status <code>created</code>, sets <code>sending</code>, calls the bank with <code>doc_no = payout_id</code>, and saves the answer.</li>
+        <li>After the crash, the run is called again. Phase 1 skips every seller that already has a row. Phase 2 sends only the ~<span class="num">15,000</span> rows still in <code>created</code>, and for the few left in <code>sending</code> it asks the bank first.</li>
+      </ul>
+      <p class="label">What it costs</p>
+      <p>Payouts become a state machine with <span class="num">6</span> states and a screen for operations staff. A posting made at <span class="num">06:01</span> waits until tomorrow's run.</p>
+    </div>
+
+    <div class="card">
+      <h3>The bank call times out</h3>
+      <p class="label">What goes wrong</p>
+      <ul>
+        <li>The sender posts <span class="num">3,845,000</span> UZS for seller <code>5521</code>. No answer after <span class="num">30 s</span>.</li>
+        <li>Either the bank never got it, or it got it and the answer was lost. From our side these look the same.</li>
+        <li>Retry under a new document number: if the first one went through, the seller gets <span class="num">7,690,000</span> UZS.</li>
+        <li>Mark it failed and put the money back in <code>payable</code>: tomorrow's run pays it again. Same result.</li>
+      </ul>
+      <p class="label">Fix</p>
+      <ul>
+        <li>Status <code>unknown</code>. The money stays in <code>in_transit</code>; nothing goes back to <code>payable</code> while the status is unknown.</li>
+        <li>Every <span class="num">5</span> minutes, ask the bank about <code>doc_no = po_2026-11-25_5521</code>. Found: take its status. Not found <span class="num">30</span> minutes after the timeout: resend with the same <code>doc_no</code>, which the bank refuses as a duplicate if the first one did arrive.</li>
+        <li>With payment files: one file per run with a fixed name, <code>payouts_2026-11-25_01</code>. The bank refuses a file name it has seen. If no response file comes, ask the bank before uploading anything. Never rebuild the file with new numbers.</li>
+        <li>The next day's statement is the final answer for anything still unknown.</li>
+      </ul>
+      <p class="label">What it costs</p>
+      <p>A few sellers wait an extra day. Someone must watch the <code>unknown</code> list. The design depends on the bank refusing a repeated <code>doc_no</code>; confirm that with the bank in writing before launch.</p>
+    </div>
+
+    <div class="card">
+      <h3>A refund arrives after the seller was paid</h3>
+      <p class="label">What goes wrong</p>
+      <ul>
+        <li>The <span class="num">25</span> Nov payout of <span class="num">3,845,000</span> UZS included <span class="num">126,912</span> UZS for line <code>88120031</code>.</li>
+        <li>On <span class="num">27</span> Nov the buyer gets a refund for a defect, after the return window.</li>
+        <li>The seller has only <span class="num">46,000</span> UZS of new payable sales. The money for the refunded line is already in the seller's bank.</li>
+      </ul>
+      <figure>
+        <div class="diagram">
+          <svg viewBox="0 0 900 230" role="img" aria-label="Timeline of one order line: delivered on 14 November, payable on 25 November, paid in the 25 November run, on the bank statement on 26 November, refunded on 27 November, and the 28 November run finds a negative balance and sends nothing.">
+            <g class="edge"><path d="M20,126 L880,126"/><text x="875" y="118" text-anchor="end">time</text></g>
+            <g class="node"><rect x="30" y="40" width="150" height="52" rx="6"/><text x="105" y="62" text-anchor="middle">14 Nov: delivered</text><text class="sub" x="105" y="80" text-anchor="middle">pending +126,912 UZS</text></g>
+            <g class="node"><rect x="165" y="160" width="150" height="52" rx="6"/><text x="240" y="182" text-anchor="middle">25 Nov: payable</text><text class="sub" x="240" y="200" text-anchor="middle">pending → payable</text></g>
+            <g class="node"><rect x="300" y="40" width="150" height="52" rx="6"/><text x="375" y="62" text-anchor="middle">25 Nov 06:00: run</text><text class="sub" x="375" y="80" text-anchor="middle">payable → in transit</text></g>
+            <g class="node"><rect x="435" y="160" width="150" height="52" rx="6"/><text x="510" y="182" text-anchor="middle">26 Nov: statement</text><text class="sub" x="510" y="200" text-anchor="middle">in transit → paid out</text></g>
+            <g class="node"><rect x="570" y="40" width="150" height="52" rx="6"/><text x="645" y="62" text-anchor="middle">27 Nov: refund</text><text class="sub" x="645" y="80" text-anchor="middle">payable −126,912 UZS</text></g>
+            <g class="node"><rect x="695" y="160" width="170" height="52" rx="6"/><text x="780" y="182" text-anchor="middle">28 Nov 06:00: run</text><text class="sub" x="780" y="200" text-anchor="middle">−80,912 UZS, nothing sent</text></g>
+            <g class="edge"><path d="M105,92 L105,124"/></g>
+            <g class="edge"><path d="M240,160 L240,128"/></g>
+            <g class="edge"><path d="M375,92 L375,124"/></g>
+            <g class="edge"><path d="M510,160 L510,128"/></g>
+            <g class="edge"><path d="M645,92 L645,124"/></g>
+            <g class="edge"><path d="M780,160 L780,128"/></g>
+          </svg>
+        </div>
+        <figcaption>The life of line <code>88120031</code>. Nothing old is changed; each event adds a new journal.</figcaption>
+      </figure>
+      <p class="label">Fix</p>
+      <ul>
+        <li>Never edit the old entries. Post a reversal journal with <code>reverses_journal_id</code> set: <code>seller:5521:payable −12691200</code>, <code>mp:commission −1798800</code>, <code>mp:delivery_fees −500000</code>, <code>buyers:refunds +14990000</code>. Sum: <code>0</code>.</li>
+        <li><span class="num">28</span> Nov run: balance <code>4600000 − 12691200 = −8091200</code> tiyin, that is <span class="num">−80,912</span> UZS. Below the minimum, so no payout row and no transfer.</li>
+        <li>The cabinet shows "<span class="num">−80,912</span> UZS, taken from your next sales". New sales cover it before any money is sent.</li>
+        <li>Still negative after <span class="num">30</span> days: finance sends the seller an invoice.</li>
+      </ul>
+      <p class="label">What it costs</p>
+      <p>The marketplace carries the risk that a seller leaves with a negative balance. For new sellers, hold back a reserve, for example <span class="num">5%</span> of payable for <span class="num">30</span> days.</p>
+    </div>
+
+    <div class="card">
+      <h3>The bank statement does not match</h3>
+      <p class="label">What goes wrong</p>
+      <ul>
+        <li>The statement for <span class="num">25</span> Nov has <span class="num">23,977</span> outgoing lines. We marked <span class="num">23,980</span> payouts as sent.</li>
+        <li>Missing <span class="num">3</span>: one came back on <span class="num">26</span> Nov because the account is closed; one is held by the bank for checks; one has our reference cut short in the payment purpose, so it did not match automatically.</li>
+        <li>Plus <span class="num">1</span> line we never sent: a manual transfer by finance.</li>
+      </ul>
+      <p class="label">Fix</p>
+      <ul>
+        <li>Match by <code>doc_no</code> first, then by amount, date and account number for lines whose reference was cut.</li>
+        <li>Matched: status <code>completed</code>, journal <code>in_transit → ext:seller_banks</code>.</li>
+        <li>On our side only: wait <span class="num">2</span> business days, then a person investigates.</li>
+        <li>On the statement only, or amounts differ: alert finance at once.</li>
+        <li>Came back: journal <code>in_transit → payable</code>, so the money is the seller's again; the bank account is marked <code>invalid</code> and the run skips the seller until a new one is verified.</li>
+        <li>Every day: the <code>in_transit</code> balance must equal the sum of payouts sent and not yet on a statement.</li>
+      </ul>
+      <p class="label">What it costs</p>
+      <p>An operations team and a screen for exceptions. Keep <code>doc_no</code> short so banks do not cut it.</p>
+    </div>
+
+    <p class="trap"><b>Common mistake:</b> treating a bank timeout as a failure and sending the transfer again under a new reference. A timeout means "unknown". Ask the bank first.</p>
+  </section>
+
+  <section id="trade">
+    <h2><span class="no">06</span>Trade-offs</h2>
+    <div class="tbl"><table>
+      <thead><tr><th>Decision</th><th>Chosen</th><th>Alternative</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td>How money is stored</td><td>Double-entry postings, never edited</td><td>A <code>balance</code> column updated in place</td><td>Every tiyin can be traced to its order line. An update in place erases how the number came about.</td></tr>
+        <tr><td>When money is payable</td><td>Delivery + <span class="num">11</span> days</td><td>At delivery</td><td>Avoids <span class="num">50,000</span> reversals a day against money already sent. Sellers wait longer.</td></tr>
+        <tr><td>When the payout is decided</td><td>Daily batch at a cut-off</td><td>Pay each line as it becomes payable</td><td><span class="num">24,000</span> transfers instead of up to <span class="num">1,000,000</span>; one statement per day; fewer bank fees.</td></tr>
+        <tr><td>What to pay</td><td>The payable balance at the cut-off</td><td>Sum of lines since the last run</td><td>The balance already includes refunds, carried negatives and postings that committed late.</td></tr>
+        <tr><td>Bank channel</td><td>API with our <code>doc_no</code>; file as a backup</td><td>Files only</td><td>The API gives a status in minutes; files give it the next day.</td></tr>
+        <tr><td>Unknown transfer status</td><td>Wait and ask the bank; resend only with the same <code>doc_no</code></td><td>Mark failed and retry</td><td>A double payment is hard to get back. A delay of one day is not.</td></tr>
+        <tr><td>Balance for the cabinet</td><td><code>account_balances</code> updated in the same transaction, checked nightly</td><td>Sum the postings on every page load</td><td><span class="num">40,000</span> sellers can open the cabinet without scanning millions of rows.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="follow">
+    <h2><span class="no">07</span>Follow-up questions</h2>
+    <div class="qa">
+      <details><summary>"A seller changes their bank account at 05:59. Where does the 06:00 payout go?"</summary><div>
+        <p>A new account becomes active only after it is verified and a <span class="num">24</span>-hour wait, confirmed with an SMS code to the seller's <code>+998</code> number.</p>
+        <p>So the <span class="num">06:00</span> payout goes to the old account. The payout row saves <code>bank_account_id</code> when it is created, so a later change cannot redirect it.</p>
+        <p>This stops someone who stole the seller's password from moving a day's money to their own account.</p>
+      </div></details>
+      <details><summary>"Commission goes from 12% to 15% on 1 December. An order from 30 November is delivered on 2 December. Which rate?"</summary><div>
+        <p>Which rate applies is a business decision. The system's job is to record which one was used.</p>
+        <p>Save <code>commission_rate_bp = 1200</code> on the order line when it is sold, and compute from that value. Never look up "the current rate" at payout time.</p>
+      </div></details>
+      <details><summary>"One seller's calculation throws an error. Does the whole run stop?"</summary><div>
+        <p>No. Each seller is its own transaction. The error is logged, that seller is skipped, and the run continues.</p>
+        <p>An alert fires. After the fix, calling the run again creates rows only for sellers that have none.</p>
+      </div></details>
+      <details><summary>"How do you know the ledger is correct?"</summary><div>
+        <p>Each journal must add up to <code>0</code>; the ledger service refuses it otherwise, and a database check repeats the test.</p>
+        <p>The sum of all account balances is <code>0</code>.</p>
+        <p><code>account_balances</code> equals <code>SUM(postings)</code> for every account, checked nightly.</p>
+        <p><code>in_transit</code> equals the payouts sent and not yet on a statement.</p>
+        <p>Any difference pages a person; nobody fixes it by editing rows.</p>
+      </div></details>
+      <details><summary>"Can sellers get paid instantly instead of daily?"</summary><div>
+        <p>Yes, with the same two phases for one seller and its own run id, for example <code>pr_ondemand_5521_2026-11-25T14</code>.</p>
+        <p>Limit it to once a day per seller and maybe charge a fee, because each transfer costs money and fast cash-out is what a fraudster wants.</p>
+      </div></details>
+      <details><summary>"The seller's bank is not our bank. What changes?"</summary><div>
+        <p>Transfers to another bank go through the interbank payment system and may arrive on the next business day.</p>
+        <p>The statement date can differ from the send date, so reconciliation waits <span class="num">2</span> business days before calling a payout missing.</p>
+        <p>Send before the bank's cut-off time, which is why the run starts at <span class="num">06:00</span>.</p>
+      </div></details>
+    </div>
+  </section>
+
+  <section id="listen">
+    <h2><span class="no">08</span>What the interviewer listens for</h2>
+    <ul class="check">
+      <li>You use integer tiyin and say where the rounding happens and which rule it follows.</li>
+      <li>You model money as double-entry postings that are never edited; corrections are new entries.</li>
+      <li>You separate <code>pending</code> from <code>payable</code> and tie the change to delivery plus the return window.</li>
+      <li>You pay the balance at a cut-off, with a unique key per seller per run, so a re-run cannot pay twice.</li>
+      <li>You treat a timeout as "unknown", not "failed", and ask the bank before any resend.</li>
+      <li>You reconcile against the bank statement and name the kinds of mismatch.</li>
+      <li>You carry negative balances forward and say what happens if they stay negative.</li>
+      <li>You protect the bank-account change, because that is where payout fraud happens.</li>
+    </ul>
+  </section>
+
+  <footer>Numbers on this page are assumptions for the interview, not figures from any company.</footer>
+</div>
+
+<script>
+(() => {
+  // Each step: a title, short lines of text, and the node/edge ids to light up.
+  const STEPS = [
+    { title: "A delivered line becomes one journal", ids: ["n-orders", "e-orders-ledger", "n-ledger", "e-ledger-db", "n-db"],
+      lines: ["Line <code>88120031</code>: sold for <span class=\"num\">149,900</span> UZS, commission <span class=\"num\">12%</span> = <span class=\"num\">17,988</span> UZS, delivery fee <span class=\"num\">5,000</span> UZS.",
+              "One journal, four postings that add up to <code>0</code>. The seller's <code>pending</code> gets <code>12691200</code> tiyin.",
+              "<code>source_ref = delivered:88120031</code> is unique, so the same event sent twice makes one journal."] },
+    { title: "The return window ends", ids: ["n-mature", "e-mature-db", "n-db"],
+      lines: ["Delivered on <span class=\"num\">14</span> Nov, so <code>payable_at</code> is <span class=\"num\">25</span> Nov. The hourly job moves <code>12691200</code> tiyin from <code>pending</code> to <code>payable</code>.",
+              "A line returned before that date is marked <code>returned</code>, and the job skips it."] },
+    { title: "06:00: the payout run", ids: ["n-run", "e-run-db", "n-db"],
+      lines: ["Run <code>pr_2026-11-25</code> saves its cut-off, the last posting id at <span class=\"num\">06:00</span>: <code>9120553001</code>. A re-run reuses it.",
+              "Per seller, in one transaction: the payout row, the journal <code>payable → in_transit</code>, and the postings it covers. Seller <code>5521</code> gets <span class=\"num\">3,845,000</span> UZS."] },
+    { title: "The sender sends each payout once", ids: ["n-db", "e-db-sender", "n-sender", "e-sender-bank", "n-bank"],
+      lines: ["It takes rows in status <code>created</code>, sets <code>sending</code>, and calls the bank with <code>doc_no = po_2026-11-25_5521</code>.",
+              "<span class=\"num\">24,000</span> transfers at <span class=\"num\">20</span> per second take about <span class=\"num\">20</span> minutes."] },
+    { title: "The bank accepts the transfer", ids: ["n-bank", "e-bank-sender", "n-sender", "e-sender-db", "n-db"],
+      lines: ["Answer <code>accepted</code>: status <code>sent</code>, and the bank's reference <code>BX-7781203</code> is saved.",
+              "The money stays in <code>in_transit</code> until the statement shows it left."] },
+    { title: "Failure: the bank call times out", ids: ["n-sender", "e-sender-bank", "n-bank", "e-sender-db", "n-db"],
+      lines: ["No answer after <span class=\"num\">30 s</span>. Status <code>unknown</code>; the money stays in <code>in_transit</code> and nothing goes back to <code>payable</code>.",
+              "Every <span class=\"num\">5</span> minutes the sender asks the bank about <code>po_2026-11-25_5521</code>. It resends only under the same <code>doc_no</code>."] },
+    { title: "Next morning: match the bank statement", ids: ["n-bank", "e-bank-recon", "n-recon", "e-recon-db", "n-db"],
+      lines: ["Statement line: <span class=\"num\">3,845,000</span> UZS, reference <code>po_2026-11-25_5521</code>.",
+              "Matched: status <code>completed</code>, journal <code>in_transit → ext:seller_banks</code>."] },
+    { title: "Failure: the transfer comes back", ids: ["n-bank", "e-bank-recon", "n-recon", "e-recon-db", "n-db"],
+      lines: ["On <span class=\"num\">26</span> Nov the bank returns <span class=\"num\">3,845,000</span> UZS because the account is closed.",
+              "Reconciliation posts <code>in_transit → payable</code> and marks the bank account <code>invalid</code>. The seller gets an SMS at their <code>+998</code> number to add a new one."] },
+    { title: "Correction: a refund after the seller was paid", ids: ["n-orders", "e-orders-ledger", "n-ledger", "e-ledger-db", "n-db", "e-db-seller", "n-seller"],
+      lines: ["<span class=\"num\">27</span> Nov: a refund for line <code>88120031</code>, already paid on <span class=\"num\">25</span> Nov. A reversal journal takes <code>12691200</code> tiyin from <code>payable</code>; nothing old is edited.",
+              "<span class=\"num\">28</span> Nov: balance <span class=\"num\">−80,912</span> UZS. No transfer; the cabinet shows that it comes out of the next sales."] },
+  ];
+
+  const $ = id => document.getElementById(id);
+  const fig = $("diagram");
+  let step = 0; // 0 = overview, everything visible
+
+  function render() {
+    fig.classList.toggle("stepping", step > 0);
+    fig.querySelectorAll(".on").forEach(el => el.classList.remove("on"));
+    if (step === 0) {
+      $("s-title").textContent = "Overview";
+      $("s-body").innerHTML = "<li>All parts at once. Press <b>Next</b> to follow one request.</li>";
+    } else {
+      const s = STEPS[step - 1];
+      s.ids.forEach(id => { const el = document.getElementById(id); if (el) el.classList.add("on"); });
+      $("s-title").textContent = s.title;
+      $("s-body").innerHTML = s.lines.map(l => `<li>${l}</li>`).join("");
+    }
+    $("s-count").textContent = `Step ${step} of ${STEPS.length}`;
+    $("s-back").disabled = step === 0;
+    $("s-reset").disabled = step === 0;
+    $("s-next").disabled = step === STEPS.length;
+  }
+  const go = to => { step = Math.max(0, Math.min(STEPS.length, to)); render(); };
+  $("s-next").addEventListener("click", () => go(step + 1));
+  $("s-back").addEventListener("click", () => go(step - 1));
+  $("s-reset").addEventListener("click", () => go(0));
+  document.addEventListener("keydown", e => {
+    if (e.target.closest("input, select, textarea, summary")) return;
+    if (e.key === "ArrowRight") go(step + 1);
+    if (e.key === "ArrowLeft") go(step - 1);
+  });
+  render();
+})();
+</script>
