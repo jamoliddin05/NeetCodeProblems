@@ -6,7 +6,7 @@ Problems grouped by topic. Each folder has `README.md` (the task), `solution.py`
 
 A ✓ means every test case passes. Run `python progress.py` after solving a problem to update the ticks.
 
-**Solved: 13 of 84.**
+**Solved: 14 of 84.**
 
 ## 01 · Arrays & Hashing · 6/6 solved
 
@@ -19,7 +19,7 @@ A ✓ means every test case passes. Run `python progress.py` after solving a pro
 | ✓ | [271. Encode and Decode Strings](01_arrays_hashing/0271_encode_and_decode_strings/) | Medium | [link](https://leetcode.com/problems/encode-and-decode-strings/) | NeetCode |
 | ✓ | [347. Top K Frequent Elements](01_arrays_hashing/0347_top_k_frequent_elements/) | Medium | [link](https://leetcode.com/problems/top-k-frequent-elements/) | NeetCode |
 
-## 02 · Two Pointers · 5/6 solved
+## 02 · Two Pointers · 6/6 solved
 
 | Solved | Problem | Difficulty | LeetCode | Set |
 |:-:|---|---|---|---|
@@ -28,7 +28,7 @@ A ✓ means every test case passes. Run `python progress.py` after solving a pro
 | ✓ | [15. 3Sum](02_two_pointers/0015_3sum/) | Medium | [link](https://leetcode.com/problems/3sum/) | NeetCode |
 | ✓ | [75. Sort Colors](02_two_pointers/0075_sort_colors/) | Medium | [link](https://leetcode.com/problems/sort-colors/) | LeetCode list |
 | ✓ | [167. Two Sum II - Input Array Is Sorted](02_two_pointers/0167_two_sum_ii_input_array_is_sorted/) | Medium | [link](https://leetcode.com/problems/two-sum-ii-input-array-is-sorted/) | NeetCode |
-|  | [881. Boats to Save People](02_two_pointers/0881_boats_to_save_people/) | Medium | [link](https://leetcode.com/problems/boats-to-save-people/) | LeetCode list |
+| ✓ | [881. Boats to Save People](02_two_pointers/0881_boats_to_save_people/) | Medium | [link](https://leetcode.com/problems/boats-to-save-people/) | LeetCode list |
 
 ## 03 · Sliding Window · 0/6 solved
 
